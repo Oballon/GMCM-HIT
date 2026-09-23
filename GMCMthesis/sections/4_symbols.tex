@@ -1,0 +1,33 @@
+\section{符号说明}
+
+本文主要符号及含义如表~\ref{tab:symbols} 所示，符号在正文首次出现处另有就地解释。
+
+\begin{table}[htbp]
+\centering
+\caption{主要符号说明}
+\label{tab:symbols}
+\begin{tabular}{c|c|c}
+\toprule
+\textbf{符号} & \textbf{含义} & \textbf{单位/取值} \\
+\midrule
+$N$ & 样本数量 & 个 \\
+$T$ & 单样本语音时长（统一时间基准） & s \\
+$K$ & 对齐窗口数（统一序列位置数） & 50 \\
+$\Delta$ & 对齐窗口长度 & s \\
+$h$ & 声学帧步长 & 10 ms \\
+$f_v$ & 视觉采样帧率 & 5 fps \\
+$\mathbf{s}_k$ & 第 $k$ 窗口文本语义特征 & $\mathbb{R}^{768}$ \\
+$\mathbf{a}_k$ & 第 $k$ 窗口语音声学特征 & $\mathbb{R}^{74}$ \\
+$\mathbf{v}_k$ & 第 $k$ 窗口视觉几何特征 & $\mathbb{R}^{35}$ \\
+$\mathbf{m}^{(t)},\mathbf{m}^{(a)},\mathbf{m}^{(v)}$ & 三模态有效掩码 & $\{0,1\}^{K}$ \\
+$r_m$ & 模态 $m$ 的有效位置占比 & $[0,1]$ \\
+$\alpha_m(k)$ & 模态 $m$ 第 $k$ 位置的注意力权重 & $[0,1]$ \\
+$g_m$ & 模态 $m$ 的融合权重（作用程度） & $[0,1]$ \\
+$y_{\mathrm{cls}}$ & 情感极性标签 & $\{0,1,2\}$ \\
+$y_{\mathrm{reg}}$ & 情感强度标签 & $[-3,3]$ \\
+$\Delta p$ & 掩码扰动引起的预测概率变化 & $[0,1]$ \\
+$\mathcal{L}_{\mathrm{cls}},\mathcal{L}_{\mathrm{reg}},\mathcal{L}_{\mathrm{rec}}$ & 分类、回归、重建损失 & --- \\
+$\lambda_1,\lambda_2,\lambda_3,\lambda_4$ & 损失项权重系数 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}

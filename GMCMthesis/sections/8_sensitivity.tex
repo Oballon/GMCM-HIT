@@ -1,0 +1,125 @@
+\section{敏感性分析}
+
+本章对模型中"取值由人工设定且可能影响结论"的关键参数进行扰动测试，检验模型的稳健性并论证各参数取值的合理性。扰动对象、基准值与范围如表~\ref{tab:sen_scope} 所示，扰动范围覆盖基准值上下各一倍量级内的典型取值。全部实验在同一验证集与相同随机种子上进行，除扰动参数外其余配置与正式实验完全一致。
+
+\begin{table}[htbp]
+\centering
+\caption{敏感性分析扰动对象与范围}
+\label{tab:sen_scope}
+\begin{tabular}{c|c|c|c}
+\toprule
+\textbf{扰动对象} & \textbf{基准值} & \textbf{扰动范围} & \textbf{所属问题} \\
+\midrule
+回归损失权重 $\lambda_2$ & 0.5 & $\{0.25, 0.75\}$ & 问题二/三 \\
+重建损失权重 $\lambda_3$ & 0.3 & $\{0.1, 0.6\}$ & 问题二/三 \\
+注意力熵正则权重 $\lambda_4$ & 0.02 & $\{0, 0.01, 0.05\}$ & 问题三 \\
+时序编码隐藏维 $H$ & 64 & $\{32, 128\}$ & 问题二/三 \\
+训练缺失注入策略 & 随机注入 $[0.1,0.9]$ & 不注入 / 注入 $[0.1,0.5]$ & 问题二 \\
+扰动验证窗长 & 10 & $\{5, 20\}$ & 问题三 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{损失权重敏感性}
+
+分别固定其余权重，将 $\lambda_2$ 扰动至 0.25/0.75、$\lambda_3$ 扰动至 0.1/0.6，重训后观测验证集指标变化（表~\ref{tab:sen_loss}）。\todo{按实测补全结论}：\todo{指标变化幅度及结论——若各权重在扰动范围内指标变化有限（如 Acc 波动 $<\pm$\%），说明损失权重不敏感，基准取值合理；若某方向显著变差，说明该权重接近临界点，给出解释（如 $\lambda_3$ 过大时重建任务挤压主任务梯度）}。
+
+\begin{table}[htbp]
+\centering
+\caption{损失权重扰动下的验证集性能（缺失 50\% 条件，问题二模型）}
+\label{tab:sen_loss}
+\begin{tabular}{c|cccc}
+\toprule
+\textbf{配置} & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
+\midrule
+$\lambda_2=0.25$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+$\lambda_2=0.5$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+$\lambda_2=0.75$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+$\lambda_3=0.1$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+$\lambda_3=0.3$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+$\lambda_3=0.6$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{注意力熵正则权重敏感性}
+
+将问题三模型的 $\lambda_4$ 分别取 $0$（无熵正则）、0.01、0.02（基准）、0.05，同时观测预测精度与解释质量（注意力-扰动 Spearman 一致性）的变化（表~\ref{tab:sen_ent}）。\todo{按实测补全结论}：\todo{熵正则对预测精度的影响幅度；一致性指标随 $\lambda_4$ 的变化趋势（预期：适度正则提升一致性，过大则注意力过度集中损害精度），据此论证 0.02 取值的合理性}。
+
+\begin{table}[htbp]
+\centering
+\caption{熵正则权重 $\lambda_4$ 扰动下的性能与解释质量（问题三模型）}
+\label{tab:sen_ent}
+\begin{tabular}{c|cccc|c}
+\toprule
+$\lambda_4$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} & \textbf{平均一致性 $\bar{\rho}$} \\
+\midrule
+0 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+0.01 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+0.02（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+0.05 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{时序编码隐藏维敏感性}
+
+将双向 GRU 隐藏维 $H$ 扰动至 32 与 128（表~\ref{tab:sen_hid}）。\todo{按实测补全结论}：\todo{$H=64$ 在参数量与精度间的均衡性；$H=32$ 容量不足与 $H=128$ 边际收益递减的表现}。
+
+\begin{table}[htbp]
+\centering
+\caption{隐藏维 $H$ 扰动下的验证集性能（问题二模型，缺失 50\% 条件）}
+\label{tab:sen_hid}
+\begin{tabular}{c|cccc}
+\toprule
+$H$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
+\midrule
+32 & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+64（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+128 & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{训练缺失注入策略敏感性}
+
+对比三种训练策略：不注入缺失（仅在完整数据上训练）、注入 $[0.1,0.5]$ 低缺失率、注入 $[0.1,0.9]$（基准），在完整与缺失 50\% 两条件下评测（表~\ref{tab:sen_inject}）。该扰动同时检验了训练方案的核心假设——"训练期缺失模拟是否真能提升缺失场景性能"。\todo{按实测补全结论}：\todo{预期不注入策略在缺失条件下明显退化而完整条件下略优，说明缺失注入是缺失鲁棒性的关键来源；两种注入范围的对比说明大范围注入的必要性}。
+
+\begin{table}[htbp]
+\centering
+\caption{训练缺失注入策略扰动下的性能（问题二模型）}
+\label{tab:sen_inject}
+\begin{tabular}{c|cccc|cccc}
+\toprule
+\multirow{2}{*}{\textbf{注入策略}} & \multicolumn{4}{c|}{\textbf{完整条件}} & \multicolumn{4}{c}{\textbf{缺失 50\% 条件}} \\
+ & Acc & F1 & MAE & $r$ & Acc & F1 & MAE & $r$ \\
+\midrule
+不注入 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+注入 $[0.1,0.5]$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+注入 $[0.1,0.9]$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{扰动验证超参数敏感性}
+
+将滑动掩码窗长扰动至 5 与 20（步长保持窗长一半），考察关键证据定位的稳定性：以 top-5 关键窗口与基准的重叠率（Jaccard 系数）与注意力-扰动一致性为稳定性指标（表~\ref{tab:sen_win}）。\todo{按实测补全结论}：\todo{窗长对关键证据定位的影响（预期：窗长 10 在时间分辨率与统计稳定性间均衡，窗长过小噪声大、过大定位过粗）}。
+
+\begin{table}[htbp]
+\centering
+\caption{扰动验证窗长扰动下的解释稳定性（问题三模型，验证集均值）}
+\label{tab:sen_win}
+\begin{tabular}{c|cc}
+\toprule
+\textbf{窗长} & \textbf{top-5 重叠率（与基准）} & \textbf{平均一致性 $\bar{\rho}$} \\
+\midrule
+5 & \todo{x} & \todo{x} \\
+10（基准） & 1.000 & \todo{x} \\
+20 & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{敏感性分析小结}
+
+\todo{综合各表实测结果写小结}：\todo{汇总各参数扰动的最大指标波动，指明模型结论对哪些参数最敏感、基准取值是否落在稳健区间；如某参数扰动引起显著退化，说明其失效边界并给出规避建议。整体结论方向：在所选扰动范围内模型性能波动有限，方法结论稳健}。

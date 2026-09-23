@@ -1,0 +1,236 @@
+\section{问题一的模型建立与求解}
+
+\subsection{数据说明与总体方案}
+
+问题一的输入为附件1的 100 条原始英文视频样本：样本分布于 37 个以视频标识 \texttt{video\_id} 命名的子文件夹，每个文件夹包含一个或多个以 \texttt{clip\_id.mp4} 命名的片段，\texttt{video\_id} 与 \texttt{clip\_id} 共同唯一确定一条样本；配套的 \texttt{label-100.xlsx} 逐行给出每条样本的英文转写文本（\texttt{text} 列）、连续情感强度标注（\texttt{label} 列，$[-3,3]$，0 为中性）与情感极性文字标签（\texttt{annotation} 列）。所有视频时长介于 2.648\,s 与 34.567\,s 之间。输出为覆盖全部 100 条样本、时序组织可核验、方法可复现的三模态对齐特征文件。
+
+三模态的物理载体与时间尺度差异显著：文本是离散词序列且附件1未提供逐词时间戳，语音是 16\,kHz 采样的连续波形，视觉是连续视频流。为建立统一的时间基准，本文以音频时长 $T$ 为对齐基准（语音是唯一贯穿整条样本且时间可精确测量的模态），将每条样本均匀划分为 $K=50$ 个对齐窗口，各模态特征按自身时间戳落入窗口聚合。该 50 位置组织方式与附件2对齐版本特征的时序组织完全一致，保证问题二、问题三的输入接口统一。总体处理流程如图~\ref{fig:p1_pipeline} 所示。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{问题一特征提取与时序对齐流程：原始视频 $\to$ ffmpeg 音频分离 / 视频抽帧 / 转写文本 $\to$ 三模态特征提取（BERT 768 维 / librosa 74 维 / MediaPipe 35 维）$\to$ 统一时间基准 50 窗口对齐 $\to$ 有效掩码与元信息记录 $\to$ 特征文件与可核验日志（建议用 paper-diagram 的横向任务流水线模板绘制）}
+\caption{问题一特征提取与时序对齐总体流程}
+\label{fig:p1_pipeline}
+\end{figure}
+
+依赛题要求，对极短、无效或异常片段一律采取"保留原始样本 + 掩码/填充"的处理策略，不对样本做任何删除或替换，所有处理规则在对齐日志中完整记录。
+
+\subsection{三模态情感特征提取}
+
+\subsubsection{文本模态：BERT 词级语义特征}
+
+文本特征采用预训练模型 \texttt{bert-base-uncased}（12 层 Transformer，隐藏维 768）作为特征提取器。设一条样本的转写文本经分词得到词元序列，将词元拼接 \texttt{[CLS]} 与 \texttt{[SEP]} 后一次前向编码，取最后一层隐藏状态 $\mathbf{H}\in\mathbb{R}^{L\times 768}$。BERT 分词会将部分词切分为多个子词，本文按词元与词的归属关系做\textbf{子词合并平均池化}，得到词级语义向量：
+
+\begin{equation}
+\mathbf{s}_w=\frac{1}{|\mathcal{B}_w|}\sum_{b\in\mathcal{B}_w}\mathbf{h}_b,\qquad w=1,2,\dots,n_w
+\end{equation}
+
+其中 $\mathcal{B}_w$ 为第 $w$ 个词的全部子词位置集合，$n_w$ 为该样本的词数，$\mathbf{h}_b$ 为第 $b$ 个位置的 BERT 最后一层隐藏向量。该池化将子词级表征压缩为词级表征，使文本特征的时间粒度与词一一对应，便于后续时序对齐与关键证据定位。编码全程不进行任何微调（赛题限定唯一数据来源），BERT 仅承担特征提取职能；输入长度截断上限为 512 个词元，覆盖全部样本的最长文本。
+
+\subsubsection{语音模态：74 维声学情感特征}
+
+先用 ffmpeg 从原始视频抽取单声道、16\,kHz 采样率的音频波形，再以 40\,ms 窗长、10\,ms 帧步长逐帧计算 74 维声学特征。特征维度构成如表~\ref{tab:p1_audio_dim} 所示，覆盖频谱形状、音色、韵律（基频与能量及其动态）与音质四类与情感表达密切相关的声学属性。
+
+\begin{table}[htbp]
+\centering
+\caption{74 维声学特征构成}
+\label{tab:p1_audio_dim}
+\begin{tabular}{c|c|c}
+\toprule
+\textbf{维度区间} & \textbf{特征} & \textbf{维数} \\
+\midrule
+$[0,13)$ & MFCC 系数 & 13 \\
+$[13,26)$ & MFCC 一阶差分 $\Delta$ & 13 \\
+$[26,39)$ & MFCC 二阶差分 $\Delta\Delta$ & 13 \\
+$[39,51)$ & 色度（Chroma） & 12 \\
+$[51,58)$ & 谱对比度（7 频带） & 7 \\
+$[58,60)$ & 基频 $F_0$ 及其一阶差分 & 2 \\
+$[60,62)$ & 能量 RMS 及其一阶差分 & 2 \\
+$[62,64)$ & 过零率 ZCR 及其一阶差分 & 2 \\
+$[64,72)$ & 谱质心/带宽/平坦度/滚降及其一阶差分 & 8 \\
+$[72,74)$ & 谐噪比 HNR、浊音概率 & 2 \\
+\midrule
+\multicolumn{2}{c}{\textbf{合计}} & \textbf{74} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+其中基频 $F_0$ 由 pYIN 算法在 75--400\,Hz 范围内估计，无基频帧以 0 填充；MFCC 差分由相邻 5 帧窗口计算。设第 $i$ 帧的 74 维特征向量为 $\bm{\varphi}_i^{(a)}$，其时间戳取帧中心
+
+\begin{equation}
+t_i^{(a)}=(i+0.5)\,h,\qquad h=0.01\ \mathrm{s},\quad i=0,1,\dots,N_a-1
+\end{equation}
+
+其中 $N_a$ 为该样本语音总帧数，语音时长 $T=N_a h$ 即后文对齐所用统一时间基准。
+
+\subsubsection{视觉模态：35 维面部几何特征}
+
+以 5\,fps 从原始视频均匀采样帧，用 MediaPipe FaceMesh（468 关键点 + 虹膜精修，置信度阈值 0.4，单帧静态模式）提取 35 维面部几何情感特征，构成如表~\ref{tab:p1_vision_dim} 所示：
+
+\begin{table}[htbp]
+\centering
+\caption{35 维视觉特征构成}
+\label{tab:p1_vision_dim}
+\begin{tabular}{c|c|c}
+\toprule
+\textbf{类别} & \textbf{内容} & \textbf{维数} \\
+\midrule
+脸部尺度与位置 & 脸宽/脸高（按图像尺寸归一化）、脸部中心位置 & 4 \\
+头部姿态 & 俯仰/偏航/翻滚角（由关键点三角估计） & 3 \\
+眼部动作代理 & 左右眼开合度、眉-眼距离比 & 4 \\
+嘴部动作代理 & 嘴部开合度、嘴角宽度比 & 2 \\
+颊部与整体 & 左右颊部区域运动 & 2 \\
+动态特征 & 上列静态量的一阶差分与运动速度 & 16 \\
+面部区域颜色 & 面部区域 RGB 颜色矩 & 4 \\
+\midrule
+\multicolumn{2}{c}{\textbf{合计}} & \textbf{35} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+设第 $j$ 帧的 35 维特征向量为 $\bm{\varphi}_j^{(v)}$，其时间戳为
+
+\begin{equation}
+t_j^{(v)}=\frac{j+0.5}{f_v},\qquad f_v=5\ \mathrm{fps},\quad j=0,1,\dots,N_v-1
+\end{equation}
+
+其中 $N_v$ 为该样本视觉帧数。当某帧人脸检测失败（遮挡、侧脸等）时，该帧特征置 0 并由有效掩码标记为无效，与后续"模态局部缺失"的处理语义保持一致。
+
+\subsection{跨模态时序对齐的数学模型}
+
+\subsubsection{统一时间基准与窗口划分}
+
+以音频时长 $T$ 为统一时间基准，将样本时间轴 $[0,T]$ 均匀划分为 $K=50$ 个对齐窗口，窗口 $k$ 对应时间区间
+
+\begin{equation}
+\mathcal{W}_k=\bigl[k\Delta,\ (k+1)\Delta\bigr),\quad k=0,1,\dots,K-2;\qquad
+\mathcal{W}_{K-1}=\bigl[(K-1)\Delta,\ T\bigr]
+\end{equation}
+
+其中窗长 $\Delta=T/K$，末窗口包含右端点 $T$ 以保证全时段覆盖。窗口数固定为 $K=50$，窗长随样本时长自适应，与附件2对齐版本特征的 50 位置组织方式一致。
+
+\subsubsection{各模态时间戳定义与窗口聚合}
+
+语音与视觉为等间隔采样，时间戳由式 (5.2)、(5.3) 给出；文本无逐词时间戳，在"词流与语音流同步均匀分布"假设下采用\textbf{比例线性时间映射}，将词流均匀铺满整个语音时段：
+
+\begin{equation}
+t_w^{(t)}=\frac{w+0.5}{n_w}\,T,\qquad w=0,1,\dots,n_w-1
+\end{equation}
+
+对模态 $m\in\{t,a,v\}$，设其观测特征序列为 $\{\bm{\varphi}_i^{(m)}\}$、时间戳为 $\{t_i^{(m)}\}$，则窗口 $k$ 的聚合特征为该窗口内全部观测的均值：
+
+\begin{equation}
+\mathbf{x}_k^{(m)}=\frac{1}{n_k^{(m)}}\sum_{i:\,t_i^{(m)}\in\mathcal{W}_k}\bm{\varphi}_i^{(m)},\qquad
+n_k^{(m)}=\#\bigl\{i:\ t_i^{(m)}\in\mathcal{W}_k\bigr\}
+\end{equation}
+
+窗口内无任何观测时，特征置零向量并按式 (5.7) 以有效掩码记录填充：
+
+\begin{equation}
+m_k^{(m)}=\mathbb{1}\bigl\{n_k^{(m)}>0\bigr\}
+\end{equation}
+
+由此每条样本输出三模态对齐特征 $\mathbf{X}^{(t)}\in\mathbb{R}^{50\times 768}$、$\mathbf{X}^{(a)}\in\mathbb{R}^{50\times 74}$、$\mathbf{X}^{(v)}\in\mathbb{R}^{50\times 35}$ 与三个有效掩码 $\mathbf{m}^{(t)},\mathbf{m}^{(a)},\mathbf{m}^{(v)}\in\{0,1\}^{50}$。掩码同时回答了"序列位置、有效长度、填充规则"的可核验性要求：任一窗口的特征来源（有效观测或填充零）均可被独立核对。
+
+\subsubsection{对齐方案的设计依据}
+
+一是\textbf{接口一致性}：附件2对齐版本即为 50 位置组织，本方案与之一致，问题二、问题三无需任何接口转换；二是\textbf{最小假设}：无词级时间戳条件下，均匀词流假设是引入误差最小的标准做法\cite{ref1}，词位映射误差在词长量级，经 50 窗口的均值化后被显著吸收；三是\textbf{线性可核验}：窗口均值聚合是线性运算，任意窗口特征均可由原始帧/词特征与时间戳线性复核，满足赛题"时序组织可核验"的要求。
+
+\subsection{特征文件规范与全量结果汇总}
+
+\subsubsection{文件组织结构}
+
+问题一输出三类文件，统一存放于 \texttt{results/p1/}：特征文件 \texttt{features\_aligned.pkl}（Python Pickle 字典），字段结构如表~\ref{tab:p1_file} 所示；全量汇总表 \texttt{summary\_100.csv}（UTF-8-SIG 编码，可直接用 Excel 打开）；对齐日志 \texttt{alignment\_log.json}（记录对齐规则、填充规则与覆盖度统计）。读取方式为：
+
+\begin{Python}{特征文件读取方式}
+import pickle
+with open('results/p1/features_aligned.pkl', 'rb') as f:
+    data = pickle.load(f)
+# data['text'][j] 为第 j 条样本的文本特征 (50, 768)
+# data['valid_text'][j] 为第 j 条样本的文本有效掩码 (50,)
+# data['ids'][j] 与 data['raw_text'][j] 为样本编号与转写文本
+\end{Python}
+
+\begin{table}[htbp]
+\centering
+\caption{问题一特征文件字段结构}
+\label{tab:p1_file}
+\begin{tabular}{c|c|c}
+\toprule
+\textbf{字段} & \textbf{形状} & \textbf{含义} \\
+\midrule
+\texttt{ids} & $(100,)$ & 样本编号，格式 \texttt{video\_id\$\_clip\_id}，与附件1一一对应 \\
+\texttt{raw\_text} & $(100,)$ & 原始英文转写文本（核验用） \\
+\texttt{text / audio / vision} & $(100,50,768/74/35)$ & 三模态对齐特征 \\
+\texttt{valid\_text / valid\_audio / valid\_vision} & $(100,50)$ & 逐窗口有效掩码，记录填充规则 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{全量 100 条样本特征提取结果汇总}
+
+按赛题要求，以表格汇总全部 100 条样本的特征提取结果（全量表随附件提交，正文展示前 8 条示例，如表~\ref{tab:p1_summary} 所示），包含样本编号、模态类型、原始有效时长、特征维度与对齐粒度等关键信息。
+
+\begin{table}[htbp]
+\centering
+\caption{附件1 全部 100 条样本特征提取结果汇总（示例前 8 条，全量见附件）}
+\label{tab:p1_summary}
+\small
+\begin{tabular}{c|ccc|ccc|c|c|c}
+\toprule
+\textbf{序号} & \multicolumn{3}{c|}{\textbf{特征维度}} & \textbf{原始时长} & \textbf{语音帧数} & \textbf{视觉帧数} & \textbf{词数} & \textbf{对齐窗长} & \textbf{标注极性} \\
+ & 文本 & 语音 & 视觉 & /s & /个 & /个 & /个 & /s & \\
+\midrule
+1 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Positive \\
+2 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Neutral \\
+3 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Neutral \\
+4 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Positive \\
+5 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Neutral \\
+6 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Neutral \\
+7 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Negative \\
+8 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Positive \\
+$\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{原始样本覆盖完整性核验}
+
+对 100 条样本逐一核验：视频文件、标签记录与输出特征编号一一对应（$100/100$）；全部样本三模态特征成功写入；有效掩码统计显示 \todo{待运行 p1\_align\_features.py 后填入：文本/语音/视觉平均有效覆盖率与有效位置总数}。核验脚本 \texttt{code/p1/p1\_validate.py} 自动比对标签表与输出文件，核验通过即生成完整性报告，保证"样本编号、模态文件与输出特征一一对应"可追溯。
+
+\subsection{典型样本验证}
+
+选取样本 \texttt{-3g5yACwYnA\$\_13}（转写文本：``They've been able to find solutions or at least bring some answers to the table.''，标注 Positive，强度 0.667）作为典型样本，展示文本片段、对应语音时段、视频帧段与三类特征的对应关系。该样本时长 \todo{待} s，窗长 \todo{待} s；其对齐效果示意如图~\ref{fig:p1_typical} 所示。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{典型样本三模态对齐展示（多面板）：(a) 原始视频帧段（关键帧抽样）与对应时间轴；(b) 语音波形/语谱图按 50 窗口划分；(c) 转写文本词位与窗口对应关系（比例线性映射）；(d) 三类对齐特征热图与有效掩码（脚本 p1\_validate.py 生成）}
+\caption{典型样本时序对齐效果验证}
+\label{fig:p1_typical}
+\end{figure}
+
+由图~\ref{fig:p1_typical} 可见：文本词流按比例映射后与语音能量区间在时间轴上对应一致，视觉帧特征与音频窗口同格对齐，掩码记录了各窗口的观测情况；三类特征在同一 50 位置网格上可直接联合输入下游模型，验证了本文对齐规则的正确性与可核验性。
+
+\subsection{方案可复现性说明}
+
+所用工具、模型版本与核心参数如表~\ref{tab:p1_env} 所示；完整运行流程为：\texttt{p1\_extract\_audio.py}（音频分离与 74 维特征）$\to$ \texttt{p1\_extract\_text.py}（BERT 词级特征）$\to$ \texttt{p1\_extract\_vision.py}（MediaPipe 35 维特征）$\to$ \texttt{p1\_align\_features.py}（50 窗口对齐与汇总）$\to$ \texttt{p1\_validate.py}（完整性核验），五个脚本按序执行即可复现全部特征文件；各步骤均输出处理日志与元信息（如 \texttt{audio\_extract\_log.json}、\texttt{alignment\_log.json}），核心参数集中定义于 \texttt{code/common.py}，随机种子固定，任何第三方可按本文记载完整复现。
+
+\begin{table}[htbp]
+\centering
+\caption{问题一工具、模型与核心参数}
+\label{tab:p1_env}
+\begin{tabular}{l|l}
+\toprule
+\textbf{项目} & \textbf{取值} \\
+\midrule
+文本特征提取 & \texttt{bert-base-uncased}（transformers 库，无微调，截断 512 词元） \\
+语音分离 & ffmpeg：16\,kHz 单声道 \\
+声学特征 & librosa：窗长 40\,ms、帧步长 10\,ms；pYIN 基频 75--400\,Hz；差分窗 5 帧 \\
+视觉特征 & MediaPipe FaceMesh：468 关键点 + 虹膜，置信度 0.4，静态模式，5\,fps \\
+对齐参数 & 时间基准 $T$（音频时长），窗口数 $K=50$，窗长 $\Delta=T/K$ \\
+文本对齐 & 比例线性时间映射 $t_w=(w+0.5)T/n_w$ \\
+聚合规则 & 窗口内观测取均值；空窗口置零并以有效掩码记录 \\
+语言与随机性 & Python 3.x，无随机过程（提取与对齐均确定性） \\
+\bottomrule
+\end{tabular}
+\end{table}

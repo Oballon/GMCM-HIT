@@ -1,0 +1,54 @@
+\section{程序与复现说明}
+
+全部代码位于提交附件的 \texttt{code/} 目录，按问题组织为 \texttt{p1/}、\texttt{p2/}、\texttt{p3/} 三个子目录，公共配置集中于 \texttt{code/common.py}（数据路径、特征维度定义、绘图全局样式）。运行环境：Python 3.x，依赖 PyTorch、transformers、librosa、mediapipe、opencv-python、soundfile、imageio-ffmpeg、numpy、pandas、scipy、scikit-learn、matplotlib、seaborn。按 \texttt{p1 $\to$ p2 $\to$ p3} 顺序执行各目录脚本即可复现全部结果：问题一五个脚本（提取 $\to$ 对齐 $\to$ 核验）产出特征文件与汇总表；问题二脚本依次为 \texttt{p2\_prep.py}（数据准备与接口统一）、\texttt{p2\_train.py}（训练）、\texttt{p2\_ablation.py}（消融）、\texttt{p2\_eval.py}（评价）、\texttt{p2\_infer\_att3.py}（附件3推理）；问题三脚本依次为 \texttt{p3\_train.py}、\texttt{p3\_eval.py}、\texttt{p3\_explain.py}（扰动验证引擎）、\texttt{p3\_infer\_att4.py}（附件4推理）。核心代码片段如下。
+
+\begin{Python}{问题一 · 窗口对齐核心函数（code/p1/p1\_align\_features.py）}
+def align_modality(timestamps, values, T, mode="mean"):
+    """把 (timestamps, values) 对齐到 K 个均匀窗口。"""
+    out = np.zeros((K, values.shape[1]), dtype=np.float32)
+    valid = np.zeros(K, dtype=np.uint8)
+    delta = T / K
+    for k in range(K):
+        idx = np.where((timestamps >= k * delta) & (timestamps < (k + 1) * delta))[0]
+        if k == K - 1:  # 末窗口包含右端点
+            idx = np.where((timestamps >= k * delta) & (timestamps <= T))[0]
+        if len(idx):
+            out[k] = values[idx].mean(axis=0)
+            valid[k] = 1
+    return out, valid
+\end{Python}
+
+\begin{Python}{问题二 · 掩码感知池化与动态融合门（code/p2/p2\_model.py）}
+class MaskAwarePool(nn.Module):
+    """仅在有效位置上做注意力池化，返回摘要向量 c、注意力 α 与有效占比 r。"""
+    def __init__(self, dim):
+        super().__init__()
+        self.w = nn.Linear(dim, 1)
+
+    def forward(self, h, mask):
+        score = self.w(torch.tanh(h)).squeeze(-1)      # (B,T)
+        score = score.masked_fill(mask < 0.5, -1e9)
+        a = torch.softmax(score, dim=-1)               # (B,T)
+        c = (a.unsqueeze(-1) * h).sum(1)               # (B,2h)
+        r = mask.sum(1) / mask.shape[1]                # 有效占比
+        return c, a, r
+
+# 动态融合门与双任务头（节选）
+# g = softmax(MLP([c_t; c_a; c_v; r_t; r_a; r_v]))
+# z = concat([g_t*c_t, g_a*c_a, g_v*c_v])
+# logits = cls_head(z);  reg = reg_head(z);  rec = {m: recon_m(z)}
+\end{Python}
+
+\begin{Python}{问题三 · 掩码扰动验证引擎（code/p3/p3\_explain.py，节选）}
+def explain_sample(model, batch_single, win=10, stride=5, T_sec=None):
+    # 基准前向：预测概率 p0、门控 g、注意力 a_m
+    # 1) 模态消融：依次零化单模态，观测 Δp = p0 - p^{(-m)}
+    #    contrib[m] = max(Δp, 0) / Σ max(Δp, 0)；main = argmax(contrib)
+    # 2) 片段滑动掩码：窗口 win、步长 stride 滑动掩码，累计 Δp 得
+    #    片段重要性曲线 prof(k)，取 top-5 窗口为关键证据
+    # 3) 一致性核验：rho_m = spearmanr(attention_m, prof_m)
+    # 4) 证据映射：窗口 k -> [k*T/50, (k+1)*T/50] -> 词位/帧号
+    ...
+\end{Python}
+
+完整代码、模型权重、标准化统计量、处理日志与结果文件均随附件提交；模型结构、目标函数与关键参数与正文第三至七章记载完全一致。

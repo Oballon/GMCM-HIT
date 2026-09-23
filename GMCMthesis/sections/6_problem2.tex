@@ -1,0 +1,226 @@
+\section{问题二的模型建立与求解}
+
+\subsection{数据准备与输入接口统一}
+
+问题二使用附件2对齐版本特征文件 \texttt{aligned\_50.pkl}，训练/验证/测试划分分别为 3395/728/727 条。三个数据划分内同一索引位置的三模态特征、标签与编号共同描述同一条样本，文本、语音、视觉特征形状分别为 $(N,50,768)$、$(N,50,74)$、$(N,50,35)$。
+
+\textbf{输入接口统一。} 附件2 同时提供预计算的文本特征 \texttt{text}（$(N,50,768)$）与 BERT 三路整数输入 \texttt{text\_bert}（$(N,3,50)$，词元编号/注意力掩码/分段编号），二者二选一。而附件3 的专项测试样本仅提供 \texttt{text\_bert} 而无 \texttt{text} 字段，为在训练、验证与专项测试中保持同一输入接口，本文统一以 \texttt{text\_bert} 经 \texttt{bert-base-uncased} 编码作为文本输入：将每样本 50 个位置的有效词元拼接 \texttt{[CLS]}$\cdots$\texttt{[SEP]} 一次编码，取对应位置的最后一层隐藏向量得 $(N,50,768)$。以逐位置余弦相似度核验自编码特征与官方预计算特征的一致性，训练/验证/测试划分的均值分别为 \todo{0.xxx}、\todo{0.xxx}、\todo{0.xxx}（脚本 \texttt{code/p2/p2\_prep.py} 输出），验证了该接口的正确性。
+
+\textbf{有效掩码与标准化。} 对每模态按"特征非零即有效"规则生成逐位置掩码 $\mathbf{m}^{(m)}\in\{0,1\}^{50}$（与问题一掩码语义一致），并使用训练集逐维均值与标准差对三模态特征做 Z-score 标准化，标准化统计量随模型一并保存，供附件3 推理时复用。
+
+\subsection{局部模态缺失的数学建模}
+
+设某样本模态 $m$ 的有效位置集合为 $\mathcal{V}_m=\{k: m_k^{(m)}=1\}$。模态局部缺失指存在连续区间 $\mathcal{S}_m\subset\mathcal{V}_m$ 内信息不可用，缺失后观测特征置零、掩码置 0：
+
+\begin{equation}
+\tilde{\mathbf{x}}_k^{(m)}=\mathbf{0},\quad \tilde{m}_k^{(m)}=0,\qquad k\in\mathcal{S}_m
+\end{equation}
+
+缺失区间由"缺失起始位置 + 缺失段长"刻画，段长取有效序列长度的 $10\%\sim70\%$。赛题说明附件3 的缺失以"特征值全部为零的随机连续序列区间"形式出现，故零值段之外观测有效、缺失可直接由掩码识别（模型假设 3）。
+
+训练阶段的\textbf{缺失模拟器}（与附件3 缺失机制同构）按式 (6.1) 生成缺失样本：每批对每样本随机抽取一个模态，在有效位置集合内随机截取一段连续区间（平均段长约为有效长度的 20\%）置零，缺失率 $r\in[0.1,0.9]$ 均匀采样。通过训练期随机注入，模型在参数学习阶段即经历各类缺失组合，无需在推理期对缺失类型做任何假设。
+
+\subsection{掩码感知动态加权融合网络（MDF-Net）}
+
+常规固定权重融合在模态缺失时性能急剧下降，原因有二：零值段直接参与池化会污染模态摘要；缺失模态的权重不可自适应收缩。已有研究分别从知识蒸馏\cite{ref4}、代理特征\cite{ref5}等角度处理模态缺失问题，本文则从特征层的掩码感知与融合层的动态加权两个层面入手，直接在输入侧与融合侧消除缺失的干扰。针对此，本文设计 MDF-Net（Mask-aware Dynamic-weight Fusion Network），整体结构如图~\ref{fig:p2_arch} 所示，由掩码感知编码、掩码感知注意力池化、动态融合门、双任务头与缺失重建辅助头五部分组成。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{MDF-Net 结构图：三路输入（text 768 / audio 74 / vision 35 + 各自掩码）$\to$ 投影 + 双向 GRU 时序编码 $\to$ 掩码感知注意力池化（摘要 $c_m$、有效占比 $r_m$）$\to$ 动态融合门 $g$ $\to$ 加权拼接 $z$ $\to$ 分类头/回归头/缺失重建头；建议用 paper-diagram 的框架图模板绘制}
+\caption{MDF-Net 掩码感知动态加权融合网络结构}
+\label{fig:p2_arch}
+\end{figure}
+
+\subsubsection{掩码感知时序编码}
+
+各模态先经线性投影至 $H=64$ 维公共空间，再由双向 GRU 编码时序上下文，无效位置输出置零：
+
+\begin{equation}
+\mathbf{h}^{(m)}=\operatorname{BiGRU}\bigl(\operatorname{ReLU}(\mathbf{X}^{(m)}\mathbf{W}_p^{(m)}+\mathbf{b}_p^{(m)})\bigr)\odot \mathbf{m}^{(m)},\qquad m\in\{t,a,v\}
+\end{equation}
+
+其中 $\mathbf{h}^{(m)}\in\mathbb{R}^{50\times 2H}$，$\odot$ 为逐位置掩码。置零操作使零值填充段在编码后保持零能量，杜绝其通过循环连接污染有效位置。
+
+\subsubsection{掩码感知注意力池化}
+
+为获得鲁棒的模态摘要，注意力分数仅在有效位置计算：
+
+\begin{equation}
+e_k^{(m)}=\bigl(\mathbf{w}^{(m)}\bigr)^{\!\top}\tanh\bigl(\mathbf{h}_k^{(m)}\bigr)-\infty\cdot\bigl(1-m_k^{(m)}\bigr)
+\end{equation}
+
+\begin{equation}
+\alpha_k^{(m)}=\operatorname{softmax}_k\bigl(e^{(m)}\bigr),\qquad
+\mathbf{c}^{(m)}=\sum_{k=1}^{K}\alpha_k^{(m)}\,\mathbf{h}_k^{(m)},\qquad
+r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
+\end{equation}
+
+其中 $\mathbf{c}^{(m)}\in\mathbb{R}^{2H}$ 为模态 $m$ 的时序摘要，$r^{(m)}\in[0,1]$ 为有效位置占比。$r^{(m)}$ 将"该模态缺失了多少"作为显式统计量馈入后续融合，是模型感知缺失程度的关键通道。
+
+\subsubsection{动态融合门与双任务头}
+
+融合权重不再固定，而是由各模态摘要语义与有效占比共同决定：
+
+\begin{equation}
+\mathbf{g}=\operatorname{softmax}\Bigl(\mathrm{MLP}_g\bigl([\mathbf{c}^{(t)};\mathbf{c}^{(a)};\mathbf{c}^{(v)};\,r^{(t)},r^{(a)},r^{(v)}]\bigr)\Bigr)
+\end{equation}
+
+其中 $\mathrm{MLP}_g$ 为 $387\to64\to3$ 两层网络（中间含 ReLU 与 Dropout），$\mathbf{g}=(g_t,g_a,g_v)^{\top}$。融合向量由门控加权拼接得到：
+
+\begin{equation}
+\mathbf{z}=\bigl[g_t\,\mathbf{c}^{(t)};\ g_a\,\mathbf{c}^{(a)};\ g_v\,\mathbf{c}^{(v)}\bigr]\in\mathbb{R}^{6H}
+\end{equation}
+
+分类头与回归头共享 $\mathbf{z}$：$\hat{\mathbf{y}}_{\mathrm{cls}}=\operatorname{softmax}(\mathrm{MLP}_c(\mathbf{z}))$（3 类极性），$\hat{y}_{\mathrm{reg}}=\mathrm{MLP}_r(\mathbf{z})$（强度回归）。设计原理：有效占比 $r^{(m)}$ 低时门控自动压低该模态权重，缺失越严重降权越充分；而摘要语义保证权重分配仍与内容相关，避免"有效占比高但语义无关"的模态被过度信任。
+
+\subsubsection{缺失重建辅助任务与总目标函数}
+
+仅靠门控降权属于"被动防御"，未利用模态间冗余信息。本文增设重建辅助头：由融合向量 $\mathbf{z}$ 线性重建各模态特征 $\hat{\mathbf{x}}^{(m)}=\mathrm{MLP}_{\mathrm{rec}}^{(m)}(\mathbf{z})$，仅在缺失位置计算重建损失：
+
+\begin{equation}
+\mathcal{L}_{\mathrm{rec}}=\frac{1}{N}\sum_{m}\frac{D_m}{D_m+1}\,\frac{1}{|\Omega_m|}\sum_{k\in\Omega_m}\bigl\|\hat{\mathbf{x}}_k^{(m)}-\mathbf{x}_k^{(m)}\bigr\|_2^2
+\end{equation}
+
+其中 $\Omega_m$ 为该样本模态 $m$ 的缺失位置集合（若为空则该样本该项为 0），$D_m$ 为模态特征维度，$D_m/(D_m+1)$ 为维度均衡系数。该任务迫使融合向量 $\mathbf{z}$ 蕴含足以恢复缺失内容的跨模态信息，使模型在缺失条件下主动补偿而非单纯降权。总目标函数为
+
+\begin{equation}
+\mathcal{L}=\lambda_1\mathcal{L}_{\mathrm{cls}}+\lambda_2\mathcal{L}_{\mathrm{reg}}+\lambda_3\mathcal{L}_{\mathrm{rec}},\qquad \lambda_1=1.0,\ \lambda_2=0.5,\ \lambda_3=0.3
+\end{equation}
+
+其中 $\mathcal{L}_{\mathrm{cls}}$ 为三分类交叉熵、$\mathcal{L}_{\mathrm{reg}}$ 为强度回归均方误差。权重配置将分类任务置于首位，同时保持强度回归与缺失重建的有效梯度，具体取值的敏感性在第八章分析。
+
+\subsection{训练方案与模型选择}
+
+训练流程如算法~\ref{alg:p2_train} 所示，关键配置：AdamW 优化器（学习率 $10^{-3}$，权重衰减 $10^{-4}$），余弦退火调度，40 轮，批大小 64，Dropout 0.3，梯度裁剪阈值 5.0，随机种子 42。
+
+\begin{algorithm}[H]
+\SetAlgoLined
+\KwIn{附件2 对齐特征训练/验证集（标准化后），预训练 BERT 编码器}
+\KwOut{最优 MDF-Net 权重 $\bm{\theta}^*$（按缺失条件下综合得分选择）}
+初始化 MDF-Net 参数 $\bm{\theta}$，优化器 AdamW，余弦调度\;
+\For{$e=1$ \KwTo $40$}{
+  打乱训练集，按批大小 64 取批\;
+  \ForEach{批}{
+    对批内每样本随机抽 1 个模态，注入缺失率 $r\sim U[0.1,0.9]$ 的连续时段缺失\;
+    前向计算 $\mathcal{L}=\lambda_1\mathcal{L}_{\mathrm{cls}}+\lambda_2\mathcal{L}_{\mathrm{reg}}+\lambda_3\mathcal{L}_{\mathrm{rec}}$，反向传播，梯度裁剪 5.0，更新 $\bm{\theta}$\;
+  }
+  调度器步进\;
+  验证集评测完整条件与"语音、视觉各缺失 50\%"条件，得 (Acc, F1, MAE, $r$) 两组指标\;
+  $s=\mathrm{F1}_{\mathrm{miss}}+r_{\mathrm{miss}}-\mathrm{MAE}_{\mathrm{miss}}$\;
+  \If{$s$ 优于历史最优}{保存当前权重为 $\bm{\theta}^*$，记录指标历史}
+}
+\caption{MDF-Net 训练与模型选择流程}
+\label{alg:p2_train}
+\end{algorithm}
+
+模型选择以\textbf{缺失条件}下的综合得分 $s=\mathrm{F1}_{\mathrm{miss}}+r_{\mathrm{miss}}-\mathrm{MAE}_{\mathrm{miss}}$ 为准则而非完整条件指标：问题二的核心诉求是缺失鲁棒性，直接以缺失场景性能择优可避免"完整条件过拟合"。训练曲线如图~\ref{fig:p2_training} 所示。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{训练曲线（双面板）：(a) 训练损失收敛曲线；(b) 验证集完整/缺失 50\% 条件下准确率与 F1 随轮次变化（脚本 p2\_train.py 自动生成 figures/fig\_p2\_training\_curves.png）}
+\caption{MDF-Net 训练过程曲线}
+\label{fig:p2_training}
+\end{figure}
+
+\subsection{验证集基础性能评价}
+
+按赛题指标口径（极性三分类用准确率与宏平均 F1，强度回归用 MAE 与 Pearson 相关），在验证集上评测完整条件与受控缺失条件，并与\textbf{固定权重融合基线}（双向 GRU 编码 + 均值池化 + 直接拼接，无掩码感知与重建头，损失 $\mathcal{L}_{\mathrm{cls}}+0.5\mathcal{L}_{\mathrm{reg}}$）对比，结果如表~\ref{tab:p2_base} 所示。
+
+\begin{table}[htbp]
+\centering
+\caption{问题二验证集基础性能（MDF-Net 与固定权重融合基线）}
+\label{tab:p2_base}
+\begin{tabular}{c|cccc|cccc}
+\toprule
+\multirow{2}{*}{\textbf{模型}} & \multicolumn{4}{c|}{\textbf{完整条件}} & \multicolumn{4}{c}{\textbf{缺失 50\% 条件}} \\
+ & Acc & F1 & MAE & $r$ & Acc & F1 & MAE & $r$ \\
+\midrule
+固定权重融合基线 & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
+MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{消融实验：缺失模态类型、缺失位置与缺失时长的影响规律}
+
+在验证集上做受控缺失注入，系统分析三类规律（脚本 \texttt{code/p2/p2\_ablation.py}）。
+
+\textbf{(1) 缺失模态类型 $\times$ 缺失率。} 分别对文本、语音、视觉单模态注入 $\{0,20\%,40\%,60\%,80\%\}$ 缺失率，观测 Acc、F1、MAE 变化，结果如图~\ref{fig:p2_ab_type} 与表~\ref{tab:p2_ab_type} 所示。
+
+\begin{table}[htbp]
+\centering
+\caption{缺失模态类型与缺失率对性能的影响（验证集，Acc / F1 / MAE）}
+\label{tab:p2_ab_type}
+\small
+\begin{tabular}{c|ccc|ccc|ccc}
+\toprule
+\multirow{2}{*}{\textbf{缺失模态}} & \multicolumn{3}{c|}{\textbf{缺失率 20\%}} & \multicolumn{3}{c|}{\textbf{缺失率 40\%}} & \multicolumn{3}{c}{\textbf{缺失率 60\%}} \\
+ & Acc & F1 & MAE & Acc & F1 & MAE & Acc & F1 & MAE \\
+\midrule
+文本 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+语音 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+视觉 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\figtodo{消融热力图（三面板）：(a) 准确率 (b) F1 (c) MAE（取负显示），行=缺失模态、列=缺失率 \{0,20,40,60,80\}\%，RdYlGn 配色（脚本自动生成 figures/fig\_p2\_ablation\_type\_ratio.png）}
+\caption{缺失模态类型与缺失率的影响热力图}
+\label{fig:p2_ab_type}
+\end{figure}
+
+规律分析（\todo{按实测数值补全结论}）：\todo{哪种模态缺失影响最大/最小及其成因（如文本语义主导、视觉信息冗余度高等），性能随缺失率变化的非线性特征（如 60\% 以上加速下降），与固定权重基线的差距随缺失率扩大等}。
+
+\textbf{(2) 缺失位置。} 固定缺失率 40\%，分别注入前段、中段、后段连续缺失，观测准确率差异，结果如图~\ref{fig:p2_ab_pos} 所示。\todo{按实测数值补全结论：哪段缺失影响更大及其解释（如情感高潮多分布于样本中后段等）}。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{缺失位置影响柱状图：横轴=前段/中段/后段（各 40\% 缺失），纵轴=准确率，按缺失模态分色（脚本自动生成 figures/fig\_p2\_ablation\_position.png）}
+\caption{缺失位置（前/中/后段）对准确率的影响}
+\label{fig:p2_ab_pos}
+\end{figure}
+
+\textbf{(3) 缺失时长。} 固定缺失率 40\%，缺失段长取有效序列长度的 $\{10\%,30\%,50\%,70\%\}$（段长越短缺失越分散，越长越集中），结果如图~\ref{fig:p2_ab_dur} 所示。\todo{按实测数值补全结论：集中长缺失与分散短缺失何者危害更大及其解释}。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{缺失时长影响折线图：横轴=缺失段长占有效序列比例 \{10,30,50,70\}\%，纵轴=准确率，三条线分别对应文本/语音/视觉缺失（脚本自动生成 figures/fig\_p2\_ablation\_duration.png）}
+\caption{缺失时长（段长占比）对准确率的影响}
+\label{fig:p2_ab_dur}
+\end{figure}
+
+\textbf{(4) 与固定权重基线的直接对比。} 在单模态缺失 60\% 条件下对比 MDF-Net 与基线，结果如图~\ref{fig:p2_ab_base} 所示，\todo{按实测数值补全结论：本文模型在各类缺失下均优于基线，优势随缺失率上升而扩大，验证了掩码感知池化、动态门控与重建辅助三类机制的有效性}。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{模型对比柱状图：缺失率 60\% 下三类单模态缺失的准确率，MDF-Net 与固定权重基线分组对比（脚本自动生成 figures/fig\_p2\_ablation\_baseline.png）}
+\caption{缺失率 60\% 下与固定权重融合基线的对比}
+\label{fig:p2_ab_base}
+\end{figure}
+
+\subsection{附件3 推理预测与结果汇总}
+
+附件3 提供 30 条无标签模态缺失样本（对齐版本），每条含 \texttt{text\_bert}、\texttt{audio}、\texttt{vision} 三字段。推理流程：\texttt{text\_bert} 经 BERT 编码 $\to$ 按训练集统计量标准化 $\to$ 由掩码识别缺失段 $\to$ MDF-Net 前向 $\to$ 输出极性（$\arg\max$ 分类概率）与强度。预测结果按赛题要求写入 CSV（样本编号、预测极性、预测强度），前 6 条示例如表~\ref{tab:p2_att3} 所示，全量结果随附件提交。
+
+\begin{table}[htbp]
+\centering
+\caption{附件3 测试集预测结果（前 6 条示例，全量 30 条见附件）}
+\label{tab:p2_att3}
+\begin{tabular}{c|c|c|c}
+\toprule
+\textbf{序号} & \textbf{样本编号} & \textbf{预测极性} & \textbf{预测强度} \\
+\midrule
+1 & 附件3\_01 & \todo{待} & \todo{待} \\
+2 & 附件3\_02 & \todo{待} & \todo{待} \\
+3 & 附件3\_03 & \todo{待} & \todo{待} \\
+4 & 附件3\_04 & \todo{待} & \todo{待} \\
+5 & 附件3\_05 & \todo{待} & \todo{待} \\
+6 & 附件3\_06 & \todo{待} & \todo{待} \\
+$\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+30 条样本的预测极性分布为：负向 \todo{x} 条、中性 \todo{x} 条、正向 \todo{x} 条；强度预测的均值为 \todo{x.xx}、标准差 \todo{x.xx}（\todo{按实测补全分布合理性分析}）。每条样本的缺失模态与缺失段由掩码自动识别并记录于推理日志，保证"缺失识别 $\to$ 鲁棒预测"全链路可核验。

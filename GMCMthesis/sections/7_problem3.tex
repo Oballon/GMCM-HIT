@@ -1,0 +1,156 @@
+\section{问题三的模型建立与求解}
+
+\subsection{可解释性需求的形式化}
+
+问题三要求模型在输出情感极性与强度的同时，给出"主要参考模态、模态作用程度、关键证据定位"三类可解释性结果，且须"可量化、可复核"。本文将可解释性需求形式化为：
+
+\begin{enumerate}
+    \item \textbf{模态作用程度}：三个归一化非负权重 $\mathbf{c}=(c_t,c_a,c_v)$，$c_m\in[0,1]$，$\sum_m c_m=1$，刻画各模态对当前样本最终判断的贡献占比；
+    \item \textbf{主要参考模态}：$m^*=\arg\max_m c_m$；
+    \item \textbf{关键证据定位}：各模态内与判断密切相关的时间片段集合 $\mathcal{E}_m$（窗口级），且可回看至原始文本词位、语音时段或视觉帧。
+\end{enumerate}
+
+"可复核"要求解释不应仅是模型内部的注意力权重的自我陈述，而应能被独立第三方以与模型内部结构无关的方式重新计算。情感原因定位与解释方面已有工作如联合情感原因抽取与摘要\cite{ref8}，但多数方法难以做到逐样本量化复核。据此，本文采用\textbf{层级注意力 + 掩码扰动验证}的双重归因框架：注意力给出结构化的初步解释，掩码扰动将解释转化为黑盒敏感性度量进行独立验证，二者相互印证。
+
+\subsection{层级注意力可解释网络（HATT-Net）}
+
+HATT-Net（Hierarchical ATtention Network）在问题二 MDF-Net 骨干（掩码感知编码、注意力池化、动态融合门、双任务头与重建头）基础上，将解释信号组织为两个层级，结构如图~\ref{fig:p3_arch} 所示。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{HATT-Net 结构图：MDF-Net 骨干 + 两级解释输出——模态级融合门 $g$（作用程度）与片段级注意力 $\alpha_m(k)$（关键片段）；训练后接入掩码扰动验证模块（模态消融 / 滑动片段掩码 $\to$ $\Delta p$）与注意力一致性核验；建议用 paper-diagram 框架图模板绘制}
+\caption{HATT-Net 层级注意力可解释网络结构}
+\label{fig:p3_arch}
+\end{figure}
+
+\textbf{片段级解释}：掩码感知注意力池化（式 (6.3)--(6.4)）输出的 $\alpha^{(m)}_k$ 即模态 $m$ 内窗口 $k$ 的重要性权重，注意力集中的窗口即为关键证据候选；\textbf{模态级解释}：动态融合门 $\mathbf{g}$（式 (6.5)）给出各模态对融合向量的贡献占比，直接作为模态作用程度的模型内解释。
+
+为提升解释质量，训练目标在式 (6.8) 基础上增加\textbf{注意力熵正则}，使解释聚焦而非弥散：
+
+\begin{equation}
+\mathcal{L}_{\mathrm{ent}}=\frac{1}{3N}\sum_{m}\sum_{k}\bigl[-\alpha_k^{(m)}\log\bigl(\alpha_k^{(m)}+\varepsilon\bigr)\bigr]
+\end{equation}
+
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{cls}}+\lambda_2\mathcal{L}_{\mathrm{reg}}+\lambda_3\mathcal{L}_{\mathrm{rec}}+\lambda_4\mathcal{L}_{\mathrm{ent}},\qquad \lambda_2=0.5,\ \lambda_3=0.3,\ \lambda_4=0.02
+\end{equation}
+
+熵正则鼓励注意力集中在少数关键片段上，同时缩小注意力分布与真实证据分布的差距，后文以一致性检验量化验证。训练配置与问题二相同（AdamW $10^{-3}$、余弦调度、40 轮、批大小 64、Dropout 0.3、梯度裁剪 5.0、种子 2026），训练不注入缺失（附件4 为三模态完整场景），但保留掩码感知结构以复用问题二的数据接口；模型选择准则为完整条件下的 $s=\mathrm{F1}+r-\mathrm{MAE}$。
+
+\subsection{掩码扰动验证：可复核的归因机制}
+
+注意力权重是模型的自解释，难以独立复核。本文引入\textbf{掩码扰动验证}（mask perturbation verification）：以与模型内部结构无关的方式，逐一遮蔽输入子集并观测预测概率的变化量，将解释转化为可由任何第三方用同一模型与输入复算的敏感性度量。算法流程如算法~\ref{alg:p3_perturb} 所示。
+
+\begin{algorithm}[H]
+\SetAlgoLined
+\KwIn{已训练 HATT-Net，单样本三模态对齐特征与掩码，窗口数 $K=50$}
+\KwOut{模态作用程度 $\mathbf{c}$，主要参考模态 $m^*$，各模态关键证据位置 top-5，注意力-扰动一致性}
+基准前向：得预测类概率 $p_{\hat{y}}$、预测强度 $\hat{y}$、门控 $\mathbf{g}$、注意力 $\alpha^{(m)}$\;
+\ForEach{模态 $m\in\{t,a,v\}$}{ % 模态消融
+  零化模态 $m$ 全部有效位置特征，前向得 $p_{\hat{y}}^{(-m)}$\;
+  $\Delta p^{(-m)}=p_{\hat{y}}-p_{\hat{y}}^{(-m)}$\;
+}
+$c_m=\max(\Delta p^{(-m)},0)\big/\sum_{m'}\max(\Delta p^{(-m')},0)$；$m^*=\arg\max_m c_m$\;
+\ForEach{模态 $m$}{ % 滑动片段掩码
+  以窗长 10、步长 5 滑动掩码（共 9 个位置），每次前向得 $\Delta p(s)$，逐窗口累加归一化得片段重要性曲线 $\mathrm{prof}_m(k)$\;
+  取 $\mathrm{prof}_m$ 最大的 5 个窗口为关键证据 $\mathcal{E}_m$，并映射到时间区间 $[k\Delta,(k+1)\Delta)$ 及对应词位/帧号\;
+  计算注意力与扰动重要性的一致性 $\rho_m=\operatorname{Spearman}\bigl(\alpha^{(m)},\mathrm{prof}_m\bigr)$\;
+}
+\caption{掩码扰动验证与关键证据定位}
+\label{alg:p3_perturb}
+\end{algorithm}
+
+扰动验证的合理性与可复核性有三点保证：其一，$\Delta p$ 是"遮蔽输入后预测概率下降量"，物理意义明确，可量化；其二，计算过程仅调用模型前向，不依赖任何内部参数，第三方持有模型与数据即可独立复算全部解释；其三，关键证据为窗口级定位（窗长 5\% 时长量级），映射关系由问题一的统一时间基准直接给出：窗口 $k$ 对应时间区间 $[k\Delta,(k+1)\Delta)$，再按式 (5.5) 回看至文本词位、按 5\,fps 帧率回看至视频帧号。此外，模型内注意力与扰动重要性的一致性 $\rho_m$ 可检验注意力解释的可信度，二者互证的解释方为最终采纳。
+
+\subsection{验证集解释质量与典型样本解释卡}
+
+\subsubsection{注意力-扰动一致性核验}
+
+在验证集上逐样本计算各模态注意力与扰动重要性的 Spearman 相关系数，均值分别为文本 \todo{0.xxx}、语音 \todo{0.xxx}、视觉 \todo{0.xxx}（\todo{按实测补全解读：一致性水平、熵正则的贡献、跨模态差异成因}）。主要参考模态（按扰动贡献判定）的分布为：文本 \todo{x}\%、语音 \todo{x}\%、视觉 \todo{x}\%（图~\ref{fig:p3_moddist}），\todo{按实测补全解读：何种模态为主要证据模态及其与情感表达机制的关系}。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{主要参考模态分布（环形图或柱状图）+ 三模态作用程度箱线图（多面板）：验证集上按扰动贡献判定的主要模态占比，及各模态作用程度 $c_m$ 的分布（脚本 p3\_eval.py 生成）}
+\caption{主要参考模态分布与三模态作用程度统计}
+\label{fig:p3_moddist}
+\end{figure}
+
+\subsubsection{典型样本解释卡}
+
+按赛题要求选取典型样本给出解释卡，完整呈现预测结果、三模态作用程度、主要参考模态与关键证据定位。样例（\todo{替换为实测样本}）如表~\ref{tab:p3_card} 所示。
+
+\begin{table}[htbp]
+\centering
+\caption{典型样本解释卡（样例，最终以实测样本替换）}
+\label{tab:p3_card}
+\small
+\begin{tabular}{l|l}
+\toprule
+\textbf{项目} & \textbf{内容} \\
+\midrule
+样本编号 & \todo{待}（转写文本摘要：\todo{待}） \\
+预测结果 & 极性 \todo{待}（概率 \todo{0.xxx}）、强度 \todo{x.xx} \\
+三模态作用程度 & 文本 \todo{0.xxx}、语音 \todo{0.xxx}、视觉 \todo{0.xxx}（扰动贡献归一化） \\
+主要参考模态 & \todo{待}（门控权重 \todo{0.xxx}，与扰动贡献 \todo{一致/不一致，说明}） \\
+关键证据（文本） & 窗口 \todo{3,7,9,12,15} $\to$ 词位 \todo{待}（原文片段 \todo{待}） \\
+关键证据（语音） & 窗口 \todo{18,19,20,21,22} $\to$ 时段 \todo{待--待 s} \\
+关键证据（视觉） & 窗口 \todo{11,12,13} $\to$ 帧号 \todo{待--待} \\
+注意力-扰动一致性 & $\rho_t=\todo{}$、$\rho_a=\todo{}$、$\rho_v=\todo{}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+模态内片段重要性分布与三模态作用差异的可视化如图~\ref{fig:p3_seg} 所示。
+
+\begin{figure}[htbp]
+\centering
+\figtodo{典型样本解释可视化（多面板）：(a)(b)(c) 三模态片段重要性曲线（扰动 $\Delta p$ 与注意力叠绘，标注 top-5 关键窗口）；(d) 三模态作用程度条形对比（脚本 p3\_eval.py 生成）}
+\caption{典型样本片段重要性分布与三模态作用对比}
+\label{fig:p3_seg}
+\end{figure}
+
+\subsection{附件4 推理预测与解释输出}
+
+附件4 提供 20 条无标签真实场景视频样本及对应三模态特征（对齐版本，字段与附件2 一致）。推理流程：三模态特征标准化 $\to$ HATT-Net 前向（预测 + 门控 + 注意力）$\to$ 掩码扰动验证（模态消融 + 滑动片段掩码）$\to$ 输出预测与解释。按赛题格式输出的每条样本含：样本编号、预测极性、预测强度、主要参考模态、三模态作用程度、关键证据位置（窗口编号 + 时间区间 + 词位/帧号）。20 条样本的预测与解释结果汇总如表~\ref{tab:p3_att4} 所示（前 6 条示例，全量见附件）。
+
+\begin{table}[htbp]
+\centering
+\caption{附件4 测试集预测与解释结果汇总（前 6 条示例，全量 20 条见附件）}
+\label{tab:p3_att4}
+\small
+\begin{tabular}{c|c|c|c|c|c}
+\toprule
+\textbf{样本} & \textbf{预测极性} & \textbf{预测强度} & \textbf{主要参考模态} & \textbf{作用程度 (t/a/v)} & \textbf{关键证据窗口} \\
+\midrule
+01 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+02 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+03 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+04 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+05 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+06 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
+$\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+每条样本的解释均可按第 7.3 节流程独立复核：第三方以相同模型对同一样本执行掩码扰动即可复现作用程度与关键证据定位，满足"可量化、可复核"的赛题要求。
+
+\subsection{验证集基础性能评价}
+
+HATT-Net 在验证集（三模态完整条件）上的基础性能如表~\ref{tab:p3_base} 所示，并与问题二 MDF-Net 对比（\todo{按实测补全对比分析：熵正则与解释约束对预测精度的影响}）。
+
+\begin{table}[htbp]
+\centering
+\caption{问题三验证集基础性能}
+\label{tab:p3_base}
+\begin{tabular}{c|cccc}
+\toprule
+\textbf{模型} & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{Pearson $r$} \\
+\midrule
+MDF-Net（问题二，参照） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
+HATT-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+错误归因分析（\todo{按实测补全}）：\todo{以主要参考模态与预测错误联合统计，分析错误样本的证据模态特征（如单模态证据样本更易误判、多模态一致样本更稳健等），给出"多证据一致 $\to$ 高置信"的可信度结论}。

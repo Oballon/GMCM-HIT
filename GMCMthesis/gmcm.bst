@@ -42,7 +42,7 @@ FUNCTION {load.config}
   #0 'period.between.author.year :=
   #0 'sentence.case.title :=
   #0 'link.title :=
-  #0 'show.mark :=
+  #1 'show.mark :=
   #0 'slash.for.extraction :=
   #0 'in.booktitle :=
   #0 'italic.jounal :=

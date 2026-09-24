@@ -8,7 +8,7 @@
 \label{tab:sen_scope}
 \begin{tabular}{c|c|c|c}
 \toprule
-\textbf{扰动对象} & \textbf{基准值} & \textbf{扰动范围} & \textbf{所属问题} \\
+扰动对象 & 基准值 & 扰动范围 & 所属问题 \\
 \midrule
 回归损失权重 $\lambda_2$ & 0.5 & $\{0.25, 0.75\}$ & 问题二/三 \\
 重建损失权重 $\lambda_3$ & 0.3 & $\{0.1, 0.6\}$ & 问题二/三 \\
@@ -30,7 +30,7 @@
 \label{tab:sen_loss}
 \begin{tabular}{c|cccc}
 \toprule
-\textbf{配置} & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
+配置 & Acc & F1 & MAE & $r$ \\
 \midrule
 $\lambda_2=0.25$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
 $\lambda_2=0.5$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
@@ -52,7 +52,7 @@ $\lambda_3=0.6$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
 \label{tab:sen_ent}
 \begin{tabular}{c|cccc|c}
 \toprule
-$\lambda_4$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} & \textbf{平均一致性 $\bar{\rho}$} \\
+$\lambda_4$ & Acc & F1 & MAE & $r$ & 平均一致性 $\bar{\rho}$ \\
 \midrule
 0 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
 0.01 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
@@ -72,7 +72,7 @@ $\lambda_4$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} & \textbf
 \label{tab:sen_hid}
 \begin{tabular}{c|cccc}
 \toprule
-$H$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
+$H$ & Acc & F1 & MAE & $r$ \\
 \midrule
 32 & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
 64（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
@@ -91,7 +91,7 @@ $H$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
 \label{tab:sen_inject}
 \begin{tabular}{c|cccc|cccc}
 \toprule
-\multirow{2}{*}{\textbf{注入策略}} & \multicolumn{4}{c|}{\textbf{完整条件}} & \multicolumn{4}{c}{\textbf{缺失 50\% 条件}} \\
+\multirow{2}{*}{注入策略} & \multicolumn{4}{c|}{完整条件} & \multicolumn{4}{c}{缺失 50\% 条件} \\
  & Acc & F1 & MAE & $r$ & Acc & F1 & MAE & $r$ \\
 \midrule
 不注入 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
@@ -111,7 +111,7 @@ $H$ & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{$r$} \\
 \label{tab:sen_win}
 \begin{tabular}{c|cc}
 \toprule
-\textbf{窗长} & \textbf{top-5 重叠率（与基准）} & \textbf{平均一致性 $\bar{\rho}$} \\
+窗长 & top-5 重叠率（与基准） & 平均一致性 $\bar{\rho}$ \\
 \midrule
 5 & \todo{x} & \todo{x} \\
 10（基准） & 1.000 & \todo{x} \\

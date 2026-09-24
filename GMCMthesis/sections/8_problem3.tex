@@ -5,12 +5,12 @@
 问题三要求模型在输出情感极性与强度的同时，给出"主要参考模态、模态作用程度、关键证据定位"三类可解释性结果，且须"可量化、可复核"。本文将可解释性需求形式化为：
 
 \begin{enumerate}
-    \item \textbf{模态作用程度}：三个归一化非负权重 $\mathbf{c}=(c_t,c_a,c_v)$，$c_m\in[0,1]$，$\sum_m c_m=1$，刻画各模态对当前样本最终判断的贡献占比；
-    \item \textbf{主要参考模态}：$m^*=\arg\max_m c_m$；
-    \item \textbf{关键证据定位}：各模态内与判断密切相关的时间片段集合 $\mathcal{E}_m$（窗口级），且可回看至原始文本词位、语音时段或视觉帧。
+    \item 模态作用程度：三个归一化非负权重 $\mathbf{c}=(c_t,c_a,c_v)$，$c_m\in[0,1]$，$\sum_m c_m=1$，刻画各模态对当前样本最终判断的贡献占比；
+    \item 主要参考模态：$m^*=\arg\max_m c_m$；
+    \item 关键证据定位：各模态内与判断密切相关的时间片段集合 $\mathcal{E}_m$（窗口级），且可回看至原始文本词位、语音时段或视觉帧。
 \end{enumerate}
 
-"可复核"要求解释不应仅是模型内部的注意力权重的自我陈述，而应能被独立第三方以与模型内部结构无关的方式重新计算。情感原因定位与解释方面已有工作如联合情感原因抽取与摘要\cite{ref8}，但多数方法难以做到逐样本量化复核。据此，本文采用\textbf{层级注意力 + 掩码扰动验证}的双重归因框架：注意力给出结构化的初步解释，掩码扰动将解释转化为黑盒敏感性度量进行独立验证，二者相互印证。
+"可复核"要求解释不应仅是模型内部的注意力权重的自我陈述，而应能被独立第三方以与模型内部结构无关的方式重新计算。情感原因定位与解释方面已有工作如联合情感原因抽取与摘要\cite{ref8}，但多数方法难以做到逐样本量化复核。据此，本文采用层级注意力 + 掩码扰动验证的双重归因框架：注意力给出结构化的初步解释，掩码扰动将解释转化为黑盒敏感性度量进行独立验证，二者相互印证。
 
 \subsection{层级注意力可解释网络（HATT-Net）}
 
@@ -23,9 +23,9 @@ HATT-Net（Hierarchical ATtention Network）在问题二 MDF-Net 骨干（掩码
 \label{fig:p3_arch}
 \end{figure}
 
-\textbf{片段级解释}：掩码感知注意力池化（式 (6.3)--(6.4)）输出的 $\alpha^{(m)}_k$ 即模态 $m$ 内窗口 $k$ 的重要性权重，注意力集中的窗口即为关键证据候选；\textbf{模态级解释}：动态融合门 $\mathbf{g}$（式 (6.5)）给出各模态对融合向量的贡献占比，直接作为模态作用程度的模型内解释。
+片段级解释：掩码感知注意力池化（式 (6.3)--(6.4)）输出的 $\alpha^{(m)}_k$ 即模态 $m$ 内窗口 $k$ 的重要性权重，注意力集中的窗口即为关键证据候选；模态级解释：动态融合门 $\mathbf{g}$（式 (6.5)）给出各模态对融合向量的贡献占比，直接作为模态作用程度的模型内解释。
 
-为提升解释质量，训练目标在式 (6.8) 基础上增加\textbf{注意力熵正则}，使解释聚焦而非弥散：
+为提升解释质量，训练目标在式 (6.8) 基础上增加注意力熵正则，使解释聚焦而非弥散：
 
 \begin{equation}
 \mathcal{L}_{\mathrm{ent}}=\frac{1}{3N}\sum_{m}\sum_{k}\bigl[-\alpha_k^{(m)}\log\bigl(\alpha_k^{(m)}+\varepsilon\bigr)\bigr]
@@ -39,7 +39,7 @@ HATT-Net（Hierarchical ATtention Network）在问题二 MDF-Net 骨干（掩码
 
 \subsection{掩码扰动验证：可复核的归因机制}
 
-注意力权重是模型的自解释，难以独立复核。本文引入\textbf{掩码扰动验证}（mask perturbation verification）：以与模型内部结构无关的方式，逐一遮蔽输入子集并观测预测概率的变化量，将解释转化为可由任何第三方用同一模型与输入复算的敏感性度量。算法流程如算法~\ref{alg:p3_perturb} 所示。
+注意力权重是模型的自解释，难以独立复核。本文引入掩码扰动验证（mask perturbation verification）：以与模型内部结构无关的方式，逐一遮蔽输入子集并观测预测概率的变化量，将解释转化为可由任何第三方用同一模型与输入复算的敏感性度量。算法流程如算法~\ref{alg:p3_perturb} 所示。
 
 \begin{algorithm}[H]
 \SetAlgoLined
@@ -86,7 +86,7 @@ $c_m=\max(\Delta p^{(-m)},0)\big/\sum_{m'}\max(\Delta p^{(-m')},0)$；$m^*=\arg\
 \small
 \begin{tabular}{l|l}
 \toprule
-\textbf{项目} & \textbf{内容} \\
+项目 & 内容 \\
 \midrule
 样本编号 & \todo{待}（转写文本摘要：\todo{待}） \\
 预测结果 & 极性 \todo{待}（概率 \todo{0.xxx}）、强度 \todo{x.xx} \\
@@ -120,7 +120,7 @@ $c_m=\max(\Delta p^{(-m)},0)\big/\sum_{m'}\max(\Delta p^{(-m')},0)$；$m^*=\arg\
 \small
 \begin{tabular}{c|c|c|c|c|c}
 \toprule
-\textbf{样本} & \textbf{预测极性} & \textbf{预测强度} & \textbf{主要参考模态} & \textbf{作用程度 (t/a/v)} & \textbf{关键证据窗口} \\
+样本 & 预测极性 & 预测强度 & 主要参考模态 & 作用程度 (t/a/v) & 关键证据窗口 \\
 \midrule
 01 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
 02 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} \\
@@ -145,7 +145,7 @@ HATT-Net 在验证集（三模态完整条件）上的基础性能如表~\ref{ta
 \label{tab:p3_base}
 \begin{tabular}{c|cccc}
 \toprule
-\textbf{模型} & \textbf{Acc} & \textbf{F1} & \textbf{MAE} & \textbf{Pearson $r$} \\
+模型 & Acc & F1 & MAE & Pearson $r$ \\
 \midrule
 MDF-Net（问题二，参照） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
 HATT-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\

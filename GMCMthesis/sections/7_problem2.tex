@@ -4,9 +4,9 @@
 
 问题二使用附件2对齐版本特征文件 \texttt{aligned\_50.pkl}，训练/验证/测试划分分别为 3395/728/727 条。三个数据划分内同一索引位置的三模态特征、标签与编号共同描述同一条样本，文本、语音、视觉特征形状分别为 $(N,50,768)$、$(N,50,74)$、$(N,50,35)$。
 
-\textbf{输入接口统一。} 附件2 同时提供预计算的文本特征 \texttt{text}（$(N,50,768)$）与 BERT 三路整数输入 \texttt{text\_bert}（$(N,3,50)$，词元编号/注意力掩码/分段编号），二者二选一。而附件3 的专项测试样本仅提供 \texttt{text\_bert} 而无 \texttt{text} 字段，为在训练、验证与专项测试中保持同一输入接口，本文统一以 \texttt{text\_bert} 经 \texttt{bert-base-uncased} 编码作为文本输入：将每样本 50 个位置的有效词元拼接 \texttt{[CLS]}$\cdots$\texttt{[SEP]} 一次编码，取对应位置的最后一层隐藏向量得 $(N,50,768)$。以逐位置余弦相似度核验自编码特征与官方预计算特征的一致性，训练/验证/测试划分的均值分别为 \todo{0.xxx}、\todo{0.xxx}、\todo{0.xxx}（脚本 \texttt{code/p2/p2\_prep.py} 输出），验证了该接口的正确性。
+输入接口统一。 附件2 同时提供预计算的文本特征 \texttt{text}（$(N,50,768)$）与 BERT 三路整数输入 \texttt{text\_bert}（$(N,3,50)$，词元编号/注意力掩码/分段编号），二者二选一。而附件3 的专项测试样本仅提供 \texttt{text\_bert} 而无 \texttt{text} 字段，为在训练、验证与专项测试中保持同一输入接口，本文统一以 \texttt{text\_bert} 经 \texttt{bert-base-uncased} 编码作为文本输入：将每样本 50 个位置的有效词元拼接 \texttt{[CLS]}$\cdots$\texttt{[SEP]} 一次编码，取对应位置的最后一层隐藏向量得 $(N,50,768)$。以逐位置余弦相似度核验自编码特征与官方预计算特征的一致性，训练/验证/测试划分的均值分别为 \todo{0.xxx}、\todo{0.xxx}、\todo{0.xxx}（脚本 \texttt{code/p2/p2\_prep.py} 输出），验证了该接口的正确性。
 
-\textbf{有效掩码与标准化。} 对每模态按"特征非零即有效"规则生成逐位置掩码 $\mathbf{m}^{(m)}\in\{0,1\}^{50}$（与问题一掩码语义一致），并使用训练集逐维均值与标准差对三模态特征做 Z-score 标准化，标准化统计量随模型一并保存，供附件3 推理时复用。
+有效掩码与标准化。 对每模态按"特征非零即有效"规则生成逐位置掩码 $\mathbf{m}^{(m)}\in\{0,1\}^{50}$（与问题一掩码语义一致），并使用训练集逐维均值与标准差对三模态特征做 Z-score 标准化，标准化统计量随模型一并保存，供附件3 推理时复用。
 
 \subsection{局部模态缺失的数学建模}
 
@@ -18,7 +18,7 @@
 
 缺失区间由"缺失起始位置 + 缺失段长"刻画，段长取有效序列长度的 $10\%\sim70\%$。赛题说明附件3 的缺失以"特征值全部为零的随机连续序列区间"形式出现，故零值段之外观测有效、缺失可直接由掩码识别（模型假设 3）。
 
-训练阶段的\textbf{缺失模拟器}（与附件3 缺失机制同构）按式 (6.1) 生成缺失样本：每批对每样本随机抽取一个模态，在有效位置集合内随机截取一段连续区间（平均段长约为有效长度的 20\%）置零，缺失率 $r\in[0.1,0.9]$ 均匀采样。通过训练期随机注入，模型在参数学习阶段即经历各类缺失组合，无需在推理期对缺失类型做任何假设。
+训练阶段的缺失模拟器（与附件3 缺失机制同构）按式 (6.1) 生成缺失样本：每批对每样本随机抽取一个模态，在有效位置集合内随机截取一段连续区间（平均段长约为有效长度的 20\%）置零，缺失率 $r\in[0.1,0.9]$ 均匀采样。通过训练期随机注入，模型在参数学习阶段即经历各类缺失组合，无需在推理期对缺失类型做任何假设。
 
 \subsection{掩码感知动态加权融合网络（MDF-Net）}
 
@@ -113,7 +113,7 @@ r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
 \label{alg:p2_train}
 \end{algorithm}
 
-模型选择以\textbf{缺失条件}下的综合得分 $s=\mathrm{F1}_{\mathrm{miss}}+r_{\mathrm{miss}}-\mathrm{MAE}_{\mathrm{miss}}$ 为准则而非完整条件指标：问题二的核心诉求是缺失鲁棒性，直接以缺失场景性能择优可避免"完整条件过拟合"。训练曲线如图~\ref{fig:p2_training} 所示。
+模型选择以缺失条件下的综合得分 $s=\mathrm{F1}_{\mathrm{miss}}+r_{\mathrm{miss}}-\mathrm{MAE}_{\mathrm{miss}}$ 为准则而非完整条件指标：问题二的核心诉求是缺失鲁棒性，直接以缺失场景性能择优可避免"完整条件过拟合"。训练曲线如图~\ref{fig:p2_training} 所示。
 
 \begin{figure}[htbp]
 \centering
@@ -124,7 +124,7 @@ r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
 
 \subsection{验证集基础性能评价}
 
-按赛题指标口径（极性三分类用准确率与宏平均 F1，强度回归用 MAE 与 Pearson 相关），在验证集上评测完整条件与受控缺失条件，并与\textbf{固定权重融合基线}（双向 GRU 编码 + 均值池化 + 直接拼接，无掩码感知与重建头，损失 $\mathcal{L}_{\mathrm{cls}}+0.5\mathcal{L}_{\mathrm{reg}}$）对比，结果如表~\ref{tab:p2_base} 所示。
+按赛题指标口径（极性三分类用准确率与宏平均 F1，强度回归用 MAE 与 Pearson 相关），在验证集上评测完整条件与受控缺失条件，并与固定权重融合基线（双向 GRU 编码 + 均值池化 + 直接拼接，无掩码感知与重建头，损失 $\mathcal{L}_{\mathrm{cls}}+0.5\mathcal{L}_{\mathrm{reg}}$）对比，结果如表~\ref{tab:p2_base} 所示。
 
 \begin{table}[htbp]
 \centering
@@ -132,7 +132,7 @@ r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
 \label{tab:p2_base}
 \begin{tabular}{c|cccc|cccc}
 \toprule
-\multirow{2}{*}{\textbf{模型}} & \multicolumn{4}{c|}{\textbf{完整条件}} & \multicolumn{4}{c}{\textbf{缺失 50\% 条件}} \\
+\multirow{2}{*}{模型} & \multicolumn{4}{c|}{完整条件} & \multicolumn{4}{c}{缺失 50\% 条件} \\
  & Acc & F1 & MAE & $r$ & Acc & F1 & MAE & $r$ \\
 \midrule
 固定权重融合基线 & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} \\
@@ -145,7 +145,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 
 在验证集上做受控缺失注入，系统分析三类规律（脚本 \texttt{code/p2/p2\_ablation.py}）。
 
-\textbf{(1) 缺失模态类型 $\times$ 缺失率。} 分别对文本、语音、视觉单模态注入 $\{0,20\%,40\%,60\%,80\%\}$ 缺失率，观测 Acc、F1、MAE 变化，结果如图~\ref{fig:p2_ab_type} 与表~\ref{tab:p2_ab_type} 所示。
+(1) 缺失模态类型 $\times$ 缺失率。 分别对文本、语音、视觉单模态注入 $\{0,20\%,40\%,60\%,80\%\}$ 缺失率，观测 Acc、F1、MAE 变化，结果如图~\ref{fig:p2_ab_type} 与表~\ref{tab:p2_ab_type} 所示。
 
 \begin{table}[htbp]
 \centering
@@ -154,7 +154,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 \small
 \begin{tabular}{c|ccc|ccc|ccc}
 \toprule
-\multirow{2}{*}{\textbf{缺失模态}} & \multicolumn{3}{c|}{\textbf{缺失率 20\%}} & \multicolumn{3}{c|}{\textbf{缺失率 40\%}} & \multicolumn{3}{c}{\textbf{缺失率 60\%}} \\
+\multirow{2}{*}{缺失模态} & \multicolumn{3}{c|}{缺失率 20\%} & \multicolumn{3}{c|}{缺失率 40\%} & \multicolumn{3}{c}{缺失率 60\%} \\
  & Acc & F1 & MAE & Acc & F1 & MAE & Acc & F1 & MAE \\
 \midrule
 文本 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
@@ -173,7 +173,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 
 规律分析（\todo{按实测数值补全结论}）：\todo{哪种模态缺失影响最大/最小及其成因（如文本语义主导、视觉信息冗余度高等），性能随缺失率变化的非线性特征（如 60\% 以上加速下降），与固定权重基线的差距随缺失率扩大等}。
 
-\textbf{(2) 缺失位置。} 固定缺失率 40\%，分别注入前段、中段、后段连续缺失，观测准确率差异，结果如图~\ref{fig:p2_ab_pos} 所示。\todo{按实测数值补全结论：哪段缺失影响更大及其解释（如情感高潮多分布于样本中后段等）}。
+(2) 缺失位置。 固定缺失率 40\%，分别注入前段、中段、后段连续缺失，观测准确率差异，结果如图~\ref{fig:p2_ab_pos} 所示。\todo{按实测数值补全结论：哪段缺失影响更大及其解释（如情感高潮多分布于样本中后段等）}。
 
 \begin{figure}[htbp]
 \centering
@@ -182,7 +182,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 \label{fig:p2_ab_pos}
 \end{figure}
 
-\textbf{(3) 缺失时长。} 固定缺失率 40\%，缺失段长取有效序列长度的 $\{10\%,30\%,50\%,70\%\}$（段长越短缺失越分散，越长越集中），结果如图~\ref{fig:p2_ab_dur} 所示。\todo{按实测数值补全结论：集中长缺失与分散短缺失何者危害更大及其解释}。
+(3) 缺失时长。 固定缺失率 40\%，缺失段长取有效序列长度的 $\{10\%,30\%,50\%,70\%\}$（段长越短缺失越分散，越长越集中），结果如图~\ref{fig:p2_ab_dur} 所示。\todo{按实测数值补全结论：集中长缺失与分散短缺失何者危害更大及其解释}。
 
 \begin{figure}[htbp]
 \centering
@@ -191,7 +191,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 \label{fig:p2_ab_dur}
 \end{figure}
 
-\textbf{(4) 与固定权重基线的直接对比。} 在单模态缺失 60\% 条件下对比 MDF-Net 与基线，结果如图~\ref{fig:p2_ab_base} 所示，\todo{按实测数值补全结论：本文模型在各类缺失下均优于基线，优势随缺失率上升而扩大，验证了掩码感知池化、动态门控与重建辅助三类机制的有效性}。
+(4) 与固定权重基线的直接对比。 在单模态缺失 60\% 条件下对比 MDF-Net 与基线，结果如图~\ref{fig:p2_ab_base} 所示，\todo{按实测数值补全结论：本文模型在各类缺失下均优于基线，优势随缺失率上升而扩大，验证了掩码感知池化、动态门控与重建辅助三类机制的有效性}。
 
 \begin{figure}[htbp]
 \centering
@@ -210,7 +210,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 \label{tab:p2_att3}
 \begin{tabular}{c|c|c|c}
 \toprule
-\textbf{序号} & \textbf{样本编号} & \textbf{预测极性} & \textbf{预测强度} \\
+序号 & 样本编号 & 预测极性 & 预测强度 \\
 \midrule
 1 & 附件3\_01 & \todo{待} & \todo{待} \\
 2 & 附件3\_02 & \todo{待} & \todo{待} \\

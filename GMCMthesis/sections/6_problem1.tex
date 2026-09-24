@@ -19,7 +19,7 @@
 
 \subsubsection{文本模态：BERT 词级语义特征}
 
-文本特征采用预训练模型 \texttt{bert-base-uncased}（12 层 Transformer，隐藏维 768）作为特征提取器。设一条样本的转写文本经分词得到词元序列，将词元拼接 \texttt{[CLS]} 与 \texttt{[SEP]} 后一次前向编码，取最后一层隐藏状态 $\mathbf{H}\in\mathbb{R}^{L\times 768}$。BERT 分词会将部分词切分为多个子词，本文按词元与词的归属关系做\textbf{子词合并平均池化}，得到词级语义向量：
+文本特征采用预训练模型 \texttt{bert-base-uncased}（12 层 Transformer，隐藏维 768）作为特征提取器。设一条样本的转写文本经分词得到词元序列，将词元拼接 \texttt{[CLS]} 与 \texttt{[SEP]} 后一次前向编码，取最后一层隐藏状态 $\mathbf{H}\in\mathbb{R}^{L\times 768}$。BERT 分词会将部分词切分为多个子词，本文按词元与词的归属关系做子词合并平均池化，得到词级语义向量：
 
 \begin{equation}
 \mathbf{s}_w=\frac{1}{|\mathcal{B}_w|}\sum_{b\in\mathcal{B}_w}\mathbf{h}_b,\qquad w=1,2,\dots,n_w
@@ -37,7 +37,7 @@
 \label{tab:p1_audio_dim}
 \begin{tabular}{c|c|c}
 \toprule
-\textbf{维度区间} & \textbf{特征} & \textbf{维数} \\
+维度区间 & 特征 & 维数 \\
 \midrule
 $[0,13)$ & MFCC 系数 & 13 \\
 $[13,26)$ & MFCC 一阶差分 $\Delta$ & 13 \\
@@ -50,7 +50,7 @@ $[62,64)$ & 过零率 ZCR 及其一阶差分 & 2 \\
 $[64,72)$ & 谱质心/带宽/平坦度/滚降及其一阶差分 & 8 \\
 $[72,74)$ & 谐噪比 HNR、浊音概率 & 2 \\
 \midrule
-\multicolumn{2}{c}{\textbf{合计}} & \textbf{74} \\
+\multicolumn{2}{c}{合计} & 74 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -73,7 +73,7 @@ t_i^{(a)}=(i+0.5)\,h,\qquad h=0.01\ \mathrm{s},\quad i=0,1,\dots,N_a-1
 \label{tab:p1_vision_dim}
 \begin{tabular}{c|c|c}
 \toprule
-\textbf{类别} & \textbf{内容} & \textbf{维数} \\
+类别 & 内容 & 维数 \\
 \midrule
 脸部尺度与位置 & 脸宽/脸高（按图像尺寸归一化）、脸部中心位置 & 4 \\
 头部姿态 & 俯仰/偏航/翻滚角（由关键点三角估计） & 3 \\
@@ -83,7 +83,7 @@ t_i^{(a)}=(i+0.5)\,h,\qquad h=0.01\ \mathrm{s},\quad i=0,1,\dots,N_a-1
 动态特征 & 上列静态量的一阶差分与运动速度 & 16 \\
 面部区域颜色 & 面部区域 RGB 颜色矩 & 4 \\
 \midrule
-\multicolumn{2}{c}{\textbf{合计}} & \textbf{35} \\
+\multicolumn{2}{c}{合计} & 35 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -111,7 +111,7 @@ t_j^{(v)}=\frac{j+0.5}{f_v},\qquad f_v=5\ \mathrm{fps},\quad j=0,1,\dots,N_v-1
 
 \subsubsection{各模态时间戳定义与窗口聚合}
 
-语音与视觉为等间隔采样，时间戳由式 (5.2)、(5.3) 给出；文本无逐词时间戳，在"词流与语音流同步均匀分布"假设下采用\textbf{比例线性时间映射}，将词流均匀铺满整个语音时段：
+语音与视觉为等间隔采样，时间戳由式 (5.2)、(5.3) 给出；文本无逐词时间戳，在"词流与语音流同步均匀分布"假设下采用比例线性时间映射，将词流均匀铺满整个语音时段：
 
 \begin{equation}
 t_w^{(t)}=\frac{w+0.5}{n_w}\,T,\qquad w=0,1,\dots,n_w-1
@@ -134,7 +134,7 @@ m_k^{(m)}=\mathbb{1}\bigl\{n_k^{(m)}>0\bigr\}
 
 \subsubsection{对齐方案的设计依据}
 
-一是\textbf{接口一致性}：附件2对齐版本即为 50 位置组织，本方案与之一致，问题二、问题三无需任何接口转换；二是\textbf{最小假设}：无词级时间戳条件下，均匀词流假设是引入误差最小的标准做法\cite{ref1}，词位映射误差在词长量级，经 50 窗口的均值化后被显著吸收；三是\textbf{线性可核验}：窗口均值聚合是线性运算，任意窗口特征均可由原始帧/词特征与时间戳线性复核，满足赛题"时序组织可核验"的要求。
+一是接口一致性：附件2对齐版本即为 50 位置组织，本方案与之一致，问题二、问题三无需任何接口转换；二是最小假设：无词级时间戳条件下，均匀词流假设是引入误差最小的标准做法\cite{cmu2023multimodalsdk}，词位映射误差在词长量级，经 50 窗口的均值化后被显著吸收；三是线性可核验：窗口均值聚合是线性运算，任意窗口特征均可由原始帧/词特征与时间戳线性复核，满足赛题"时序组织可核验"的要求。
 
 \subsection{特征文件规范与全量结果汇总}
 
@@ -157,7 +157,7 @@ with open('results/p1/features_aligned.pkl', 'rb') as f:
 \label{tab:p1_file}
 \begin{tabular}{c|c|c}
 \toprule
-\textbf{字段} & \textbf{形状} & \textbf{含义} \\
+字段 & 形状 & 含义 \\
 \midrule
 \texttt{ids} & $(100,)$ & 样本编号，格式 \texttt{video\_id\$\_clip\_id}，与附件1一一对应 \\
 \texttt{raw\_text} & $(100,)$ & 原始英文转写文本（核验用） \\
@@ -178,7 +178,7 @@ with open('results/p1/features_aligned.pkl', 'rb') as f:
 \small
 \begin{tabular}{c|ccc|ccc|c|c|c}
 \toprule
-\textbf{序号} & \multicolumn{3}{c|}{\textbf{特征维度}} & \textbf{原始时长} & \textbf{语音帧数} & \textbf{视觉帧数} & \textbf{词数} & \textbf{对齐窗长} & \textbf{标注极性} \\
+序号 & \multicolumn{3}{c|}{特征维度} & 原始时长 & 语音帧数 & 视觉帧数 & 词数 & 对齐窗长 & 标注极性 \\
  & 文本 & 语音 & 视觉 & /s & /个 & /个 & /个 & /s & \\
 \midrule
 1 & 768 & 74 & 35 & \todo{待} & \todo{待} & \todo{待} & \todo{待} & \todo{待} & Positive \\
@@ -221,7 +221,7 @@ $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\v
 \label{tab:p1_env}
 \begin{tabular}{l|l}
 \toprule
-\textbf{项目} & \textbf{取值} \\
+项目 & 取值 \\
 \midrule
 文本特征提取 & \texttt{bert-base-uncased}（transformers 库，无微调，截断 512 词元） \\
 语音分离 & ffmpeg：16\,kHz 单声道 \\

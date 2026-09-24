@@ -178,7 +178,7 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 \RequirePackage{calc}
 \RequirePackage{titletoc,url}
 %参考文献
-\RequirePackage[numbers]{natbib}
+\RequirePackage[super,square,sort&compress]{natbib}
 \setlength{\bibsep}{0pt plus 0.3ex}
 
 \RequirePackage{etoolbox}
@@ -190,7 +190,7 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 \RequirePackage{hyperref}
 %% Document Layout
 % 页面布局
-\geometry{top=30.0mm,bottom=25.0mm,left=22.5mm,right=22.5mm,headsep=8mm}
+\geometry{top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm,headsep=8mm}
 \renewcommand*{\baselinestretch}{1.38}
 % 每行缩进两个汉字
 \setlength\parindent{2em}
@@ -432,7 +432,7 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
   %\def\thepage{0}
 
  \begin{center}
- {\includegraphics{logo}}
+ {\includegraphics[width=\textwidth]{logo}}
 
   \vskip1.5cm
  {\zihao{2} \gmcm@ges@string@contents \par}
@@ -442,7 +442,7 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 
  % \thispagestyle{gmcmheadings}
  \renewcommand\arraystretch{1.5}
- %\noindent 
+ \noindent
  \begin{tabularx}{\textwidth-40pt}{lX}
   \zihao{-2}\bfseries 学\qquad 校&\zihao{-2}\bfseries\gmcm@tokens@schoolname\\
   \Xhline{1.2pt}\\
@@ -499,11 +499,11 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 \renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
 	{1.25ex\@plus -1ex \@minus -.2ex}%
 	{1.25ex \@plus .2ex}%
-	{\normalfont\normalsize\bfseries}}
+	{\bfseries\zihao{-4}\heiti}}
 \renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}%
 	{1.25ex\@plus -1ex \@minus -.2ex}%
 	{1.2ex \@plus .2ex}%
-	{\normalfont\normalsize\bfseries}}
+	{\bfseries\zihao{-4}\heiti}}
 \renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
 	{3.25ex \@plus1ex \@minus.2ex}%
 	{-1em}%
@@ -580,7 +580,7 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 % 常量
 
 %\newcommand\gmcm@ges@string@contents{“华为杯”第十五届全国研究生\par 数学建模竞赛}
-\newcommand\gmcm@ges@string@contents{\includegraphics{title}}
+\newcommand\gmcm@ges@string@contents{\includegraphics[width=\textwidth]{title}}
 
 %\renewcommand{\thetable}{\arabic{section}.\arabic{table}}
 %\renewcommand{\theequation}{\arabic{section}.\arabic{equation}}

@@ -30,3 +30,28 @@ $\lambda_1,\lambda_2,\lambda_3,\lambda_4$ & 损失项权重系数 & --- \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{问题一主要记号}
+    \begin{tabular}{ll}
+    \toprule
+    符号 & 含义 \\
+    \midrule
+    \(w_k\) & 第 \(k\) 个原文词 \\
+    \(I_k=[s_k,e_k)\) & 第 \(k\) 个词的M1时间区间 \\
+    \(\tau^A_j\) & 第 \(j\) 个声学帧的时间戳 \\
+    \(\tau^V_j\) & 第 \(j\) 个视频帧的实际解码PTS \\
+    \(d_T,d_A,d_V\) & 文本、语音、视觉特征维度，分别为768、74、35 \\
+    \(u^m_{jr}\) & 模态 \(m\) 的第 \(j\) 帧第 \(r\) 维有效标志 \\
+    \(M^m_k\) & 词 \(k\) 的模态级有效掩码 \\
+    \(n^m_k\)、\(n^m_{kr}\) & 词 \(k\) 区间内的有效帧数量，及该词该维的有效帧数量 \\
+    \(a_k\) & B1是否为词 \(k\) 找到匹配锚点 \\
+    \(d_k\) & M1与B1在词 \(k\) 上的最大端点差 \\
+    \bottomrule
+    \end{tabular}
+\end{table}
+    

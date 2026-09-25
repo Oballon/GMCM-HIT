@@ -24,7 +24,7 @@
 
 常规固定权重融合在模态缺失时性能急剧下降，原因有二：零值段直接参与池化会污染模态摘要；缺失模态的权重不可自适应收缩。已有研究分别从知识蒸馏\cite{ref4}、代理特征\cite{ref5}等角度处理模态缺失问题，本文则从特征层的掩码感知与融合层的动态加权两个层面入手，直接在输入侧与融合侧消除缺失的干扰。针对此，本文设计 MDF-Net（Mask-aware Dynamic-weight Fusion Network），整体结构如图~\ref{fig:p2_arch} 所示，由掩码感知编码、掩码感知注意力池化、动态融合门、双任务头与缺失重建辅助头五部分组成。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{MDF-Net 结构图：三路输入（text 768 / audio 74 / vision 35 + 各自掩码）$\to$ 投影 + 双向 GRU 时序编码 $\to$ 掩码感知注意力池化（摘要 $c_m$、有效占比 $r_m$）$\to$ 动态融合门 $g$ $\to$ 加权拼接 $z$ $\to$ 分类头/回归头/缺失重建头；建议用 paper-diagram 的框架图模板绘制}
 \caption{MDF-Net 掩码感知动态加权融合网络结构}
@@ -87,7 +87,7 @@ r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
 \mathcal{L}=\lambda_1\mathcal{L}_{\mathrm{cls}}+\lambda_2\mathcal{L}_{\mathrm{reg}}+\lambda_3\mathcal{L}_{\mathrm{rec}},\qquad \lambda_1=1.0,\ \lambda_2=0.5,\ \lambda_3=0.3
 \end{equation}
 
-其中 $\mathcal{L}_{\mathrm{cls}}$ 为三分类交叉熵、$\mathcal{L}_{\mathrm{reg}}$ 为强度回归均方误差。权重配置将分类任务置于首位，同时保持强度回归与缺失重建的有效梯度，具体取值的敏感性在第八章分析。
+其中 $\mathcal{L}_{\mathrm{cls}}$ 为三分类交叉熵、$\mathcal{L}_{\mathrm{reg}}$ 为强度回归均方误差。权重配置将分类任务置于首位，同时保持强度回归与缺失重建的有效梯度，具体取值的敏感性在第七章分析。
 
 \subsection{训练方案与模型选择}
 
@@ -115,7 +115,7 @@ r^{(m)}=\frac{1}{K}\sum_{k=1}^{K}m_k^{(m)}
 
 模型选择以缺失条件下的综合得分 $s=\mathrm{F1}_{\mathrm{miss}}+r_{\mathrm{miss}}-\mathrm{MAE}_{\mathrm{miss}}$ 为准则而非完整条件指标：问题二的核心诉求是缺失鲁棒性，直接以缺失场景性能择优可避免"完整条件过拟合"。训练曲线如图~\ref{fig:p2_training} 所示。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{训练曲线（双面板）：(a) 训练损失收敛曲线；(b) 验证集完整/缺失 50\% 条件下准确率与 F1 随轮次变化（脚本 p2\_train.py 自动生成 figures/fig\_p2\_training\_curves.png）}
 \caption{MDF-Net 训练过程曲线}
@@ -164,7 +164,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 \end{tabular}
 \end{table}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{消融热力图（三面板）：(a) 准确率 (b) F1 (c) MAE（取负显示），行=缺失模态、列=缺失率 \{0,20,40,60,80\}\%，RdYlGn 配色（脚本自动生成 figures/fig\_p2\_ablation\_type\_ratio.png）}
 \caption{缺失模态类型与缺失率的影响热力图}
@@ -175,7 +175,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 
 (2) 缺失位置。 固定缺失率 40\%，分别注入前段、中段、后段连续缺失，观测准确率差异，结果如图~\ref{fig:p2_ab_pos} 所示。\todo{按实测数值补全结论：哪段缺失影响更大及其解释（如情感高潮多分布于样本中后段等）}。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{缺失位置影响柱状图：横轴=前段/中段/后段（各 40\% 缺失），纵轴=准确率，按缺失模态分色（脚本自动生成 figures/fig\_p2\_ablation\_position.png）}
 \caption{缺失位置（前/中/后段）对准确率的影响}
@@ -184,7 +184,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 
 (3) 缺失时长。 固定缺失率 40\%，缺失段长取有效序列长度的 $\{10\%,30\%,50\%,70\%\}$（段长越短缺失越分散，越长越集中），结果如图~\ref{fig:p2_ab_dur} 所示。\todo{按实测数值补全结论：集中长缺失与分散短缺失何者危害更大及其解释}。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{缺失时长影响折线图：横轴=缺失段长占有效序列比例 \{10,30,50,70\}\%，纵轴=准确率，三条线分别对应文本/语音/视觉缺失（脚本自动生成 figures/fig\_p2\_ablation\_duration.png）}
 \caption{缺失时长（段长占比）对准确率的影响}
@@ -193,7 +193,7 @@ MDF-Net（本文） & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} & \todo{0.xxx} 
 
 (4) 与固定权重基线的直接对比。 在单模态缺失 60\% 条件下对比 MDF-Net 与基线，结果如图~\ref{fig:p2_ab_base} 所示，\todo{按实测数值补全结论：本文模型在各类缺失下均优于基线，优势随缺失率上升而扩大，验证了掩码感知池化、动态门控与重建辅助三类机制的有效性}。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{模型对比柱状图：缺失率 60\% 下三类单模态缺失的准确率，MDF-Net 与固定权重基线分组对比（脚本自动生成 figures/fig\_p2\_ablation\_baseline.png）}
 \caption{缺失率 60\% 下与固定权重融合基线的对比}

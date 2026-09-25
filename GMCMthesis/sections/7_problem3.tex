@@ -16,7 +16,7 @@
 
 HATT-Net（Hierarchical ATtention Network）在问题二 MDF-Net 骨干（掩码感知编码、注意力池化、动态融合门、双任务头与重建头）基础上，将解释信号组织为两个层级，结构如图~\ref{fig:p3_arch} 所示。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{HATT-Net 结构图：MDF-Net 骨干 + 两级解释输出——模态级融合门 $g$（作用程度）与片段级注意力 $\alpha_m(k)$（关键片段）；训练后接入掩码扰动验证模块（模态消融 / 滑动片段掩码 $\to$ $\Delta p$）与注意力一致性核验；建议用 paper-diagram 框架图模板绘制}
 \caption{HATT-Net 层级注意力可解释网络结构}
@@ -68,7 +68,7 @@ $c_m=\max(\Delta p^{(-m)},0)\big/\sum_{m'}\max(\Delta p^{(-m')},0)$；$m^*=\arg\
 
 在验证集上逐样本计算各模态注意力与扰动重要性的 Spearman 相关系数，均值分别为文本 \todo{0.xxx}、语音 \todo{0.xxx}、视觉 \todo{0.xxx}（\todo{按实测补全解读：一致性水平、熵正则的贡献、跨模态差异成因}）。主要参考模态（按扰动贡献判定）的分布为：文本 \todo{x}\%、语音 \todo{x}\%、视觉 \todo{x}\%（图~\ref{fig:p3_moddist}），\todo{按实测补全解读：何种模态为主要证据模态及其与情感表达机制的关系}。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{主要参考模态分布（环形图或柱状图）+ 三模态作用程度箱线图（多面板）：验证集上按扰动贡献判定的主要模态占比，及各模态作用程度 $c_m$ 的分布（脚本 p3\_eval.py 生成）}
 \caption{主要参考模态分布与三模态作用程度统计}
@@ -102,7 +102,7 @@ $c_m=\max(\Delta p^{(-m)},0)\big/\sum_{m'}\max(\Delta p^{(-m')},0)$；$m^*=\arg\
 
 模态内片段重要性分布与三模态作用差异的可视化如图~\ref{fig:p3_seg} 所示。
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \figtodo{典型样本解释可视化（多面板）：(a)(b)(c) 三模态片段重要性曲线（扰动 $\Delta p$ 与注意力叠绘，标注 top-5 关键窗口）；(d) 三模态作用程度条形对比（脚本 p3\_eval.py 生成）}
 \caption{典型样本片段重要性分布与三模态作用对比}
@@ -133,7 +133,7 @@ $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
 \end{tabular}
 \end{table}
 
-每条样本的解释均可按第 7.3 节流程独立复核：第三方以相同模型对同一样本执行掩码扰动即可复现作用程度与关键证据定位，满足"可量化、可复核"的赛题要求。
+每条样本的解释均可按第 6.3 节流程独立复核：第三方以相同模型对同一样本执行掩码扰动即可复现作用程度与关键证据定位，满足"可量化、可复核"的赛题要求。
 
 \subsection{验证集基础性能评价}
 

@@ -1,7 +1,7 @@
 \section{符号说明}
 
 
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 % \caption{主要符号说明}
 \label{tab:symbols}
@@ -34,24 +34,57 @@ $\lambda_1,\lambda_2,\lambda_3,\lambda_4$ & 损失项权重系数 & --- \\
 
 
 
-\begin{table}[htbp]
+\begin{table}[H]
     \centering
     \caption{问题一主要记号}
     \begin{tabular}{ll}
     \toprule
     符号 & 含义 \\
     \midrule
-    \(w_k\) & 第 \(k\) 个原文词 \\
-    \(I_k=[s_k,e_k)\) & 第 \(k\) 个词的M1时间区间 \\
-    \(\tau^A_j\) & 第 \(j\) 个声学帧的时间戳 \\
-    \(\tau^V_j\) & 第 \(j\) 个视频帧的实际解码PTS \\
-    \(d_T,d_A,d_V\) & 文本、语音、视觉特征维度，分别为768、74、35 \\
-    \(u^m_{jr}\) & 模态 \(m\) 的第 \(j\) 帧第 \(r\) 维有效标志 \\
-    \(M^m_k\) & 词 \(k\) 的模态级有效掩码 \\
-    \(n^m_k\)、\(n^m_{kr}\) & 词 \(k\) 区间内的有效帧数量，及该词该维的有效帧数量 \\
-    \(a_k\) & B1是否为词 \(k\) 找到匹配锚点 \\
-    \(d_k\) & M1与B1在词 \(k\) 上的最大端点差 \\
+    $w_k$ & 第 $k$ 个原文词 \\
+    $I_k=[s_k,e_k)$ & 第 $k$ 个词的M1时间区间 \\
+    $\tau^A_j$ & 第 $j$ 个声学帧的时间戳 \\
+    $\tau^V_j$ & 第 $j$ 个视频帧的实际解码PTS \\
+    $d_T,d_A,d_V$ & 文本、语音、视觉特征维度，分别为768、74、35 \\
+    $u^m_{jr}$ & 模态 $m$ 的第 $j$ 帧第 $r$ 维有效标志 \\
+    $M^m_k$ & 词 $k$ 的模态级有效掩码 \\
+    $n^m_k$、$n^m_{kr}$ & 词 $k$ 区间内的有效帧数量，及该词该维的有效帧数量 \\
+    $a_k$ & B1是否为词 $k$ 找到匹配锚点 \\
+    $d_k$ & M1与B1在词 $k$ 上的最大端点差 \\
     \bottomrule
     \end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{问题二主要记号}
+\small
+\begin{tabular}{lll}
+\toprule
+符号 & 含义 & 取值 / 维度 \\
+\midrule
+$Q_t$ & 正文内容掩码 & $\{0,1\}^{50}$ \\
+$O_{m,t}$ & 原始可观测掩码 & $\{0,1\}^{3\times50}$ \\
+$R_{m,t}$ & 人工缺失保留掩码 & $\{0,1\}^{3\times50}$ \\
+$\bar O_{m,t}$ & 最终观测状态 & $Q_tO_{m,t}R_{m,t}$ \\
+$\rho_m$ & 模态 $m$ 的累计缺失率 & $[0,1]$ \\
+$H_{m,t}$ & 投影并加编码后的模态表示 & $B\times3\times50\times64$ \\
+$C_{m,t}$ & 模态内时序上下文表示 & $B\times3\times50\times64$ \\
+$h_m$ & 模态级掩码池化摘要 & $B\times64$ \\
+$w_m$ & 样本级模态门控权重 & $\sum_m w_m=1$ \\
+$h_{fused}$ & 共享融合表示 & $B\times64$ \\
+$h_{\mathrm{task}}$ & 共享任务层输出 & $B\times64$ \\
+$r,\ \alpha$ & LoRA 秩与缩放；作用于 BERT 的 Q、V & 8 / 16 \\
+$w_k$ & 第 $k$ 类的交叉熵权重 & $(1.0379,1.1723,0.7898)$ \\
+$n_k$ & 第 $k$ 类的训练集样本数 & $(967,758,1670)$ \\
+$q_k$ & 由回归头导出的三类软目标 & $\sum_k q_k=1$ \\
+$b_1,b_2$ & 一致性项的强度门限 & $-1/6$，$1/12$ \\
+$\tau$ & 一致性项温度 & 0.10 \\
+$\lambda_r,\lambda_c$ & 回归损失权重 / 一致性权重 & 1.0 / 0.15 \\
+$\hat y$ & 情感强度预测 & $[-3,3]$ \\
+$Q(D)$ & 归一化综合分数 & $[0,1]$ \\
+Acc / F1 / MAE / $r$ & 准确率 / Macro-F1 / 平均绝对误差 / 皮尔逊相关 & $[0,1]$ / $[0,1]$ / $[0,6]$ / $[-1,1]$ \\
+\bottomrule
+\end{tabular}
 \end{table}
     

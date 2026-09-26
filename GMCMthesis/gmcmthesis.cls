@@ -353,18 +353,18 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 % 图表标题
 \DeclareCaptionFont{song}{\songti}
 \DeclareCaptionFont{minusfour}{\zihao{-4}}
-\captionsetup[figure]{%
-	format=hang,   % 标题从第二行开始都有缩进, 应该和 justification=raggedright 的效果一样.
-	labelsep=quad, % 分隔符是一个空格
-	font={song,minusfour}, % 图的字体, 宋体小四
-	position=bottom % position=bottom, 不代表标题放在下面, 标题仍放在你放\caption的位置.
+% 图号+图题在图下方居中；表号+表题在表上方居中。
+% position 只决定标题与图表之间的间距，标题仍须写在对应位置。
+\captionsetup{%
+	format=plain,
+	labelsep=quad,
+	font={song,minusfour},
+	justification=centering,
+	singlelinecheck=false
 }
-\captionsetup[table]{%
-	format=hang,   % 标题从第二行开始都有缩进, 应该和 justification=raggedright 的效果一样.
-	labelsep=quad, % 分隔符是一个空格
-	font={song,minusfour}, % 表的字体, 宋体小四
-	position=top % position=bottom, 不代表标题放在下面, 标题仍放在你放\caption的位置.
-}
+\captionsetup[figure]{position=bottom}
+\captionsetup[table]{position=top}
+\captionsetup[longtable]{position=top}
 % 列表环境设置
 \setlist{%
 	topsep=0.3em, % 列表顶端的垂直空白

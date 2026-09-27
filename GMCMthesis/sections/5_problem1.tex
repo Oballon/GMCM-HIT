@@ -29,7 +29,7 @@ I^{(q)}_k=[s^{(q)}_k,e^{(q)}_k),\quad
 0\le s^{(q)}_k<e^{(q)}_k\le D_q.
 \label{eq:q1-interval}
 \end{equation}
-省略样本编号时写作 $I_k=[s_k,e_k)$，$s_k,e_k$ 的单位均为秒。$m\in\{T,A,V\}$ 表示文本、语音和视觉模态。词级特征向量记为 $x_k^m$ 或 $\mathbf h^{m}_k$，维数为 $d_T=768$，$d_A=74$，$d_V=35$。音频或视觉第 $j$ 帧的特征和时间戳分别记为 $x_j^m$ 与 $\tau_j^m$。帧时间戳用于确定归属，词索引本身不表示等间隔时间。
+省略样本编号时写作 $I_k=[s_k,e_k)$，$s_k,e_k$ 的单位均为秒。$m\in\{T,A,V\}$ 表示文本、语音和视觉模态。词级特征向量记为 $x_k^m$ 或 $\mathbf{h}^{m}_k$，维数为 $d_T=768$，$d_A=74$，$d_V=35$。音频或视觉第 $j$ 帧的特征和时间戳分别记为 $x_j^m$ 与 $\tau_j^m$。帧时间戳用于确定归属，词索引本身不表示等间隔时间。
 
 输入整理时按样本ID匹配视频与转写，保留原文、词序号及字符跨度。对齐所需的大小写、标点或数字规范化单独处理，并保存规范化字符到原词的映射。原始转写不由识别文本覆盖。音轨转换为 $16\,\mathrm{kHz}$ 单声道波形，记录解码和重采样参数；视频帧保留原素材内实际解码时间戳。音频波形、视频PTS和对齐时间均映射到同一素材时间原点。
 
@@ -42,9 +42,9 @@ I^{(q)}_k=[s^{(q)}_k,e^{(q)}_k),\quad
 
 文本分支采用冻结参数的 \texttt{BERT-base}（\texttt{bert-base-uncased}）编码器\cite{devlin2019bert}，使用最后一层隐藏状态，利用词语在上下文中的表示构造768维词向量。
 
-设 $S_k$ 为原词 $w_k$ 对应的子词位置集合，$h_i$ 或 $\mathbf z_l\in\mathbb{R}^{768}$ 为对应子词的末尾隐藏表示，则
+设 $S_k$ 为原词 $w_k$ 对应的子词位置集合，$\mathbf{h}_i\in\mathbb{R}^{768}$ 为对应子词的末层隐藏表示，则
 \begin{equation}
-x_k^T=\mathbf h^T_k=\frac{1}{|S_k|}\sum_{i\in S_k}h_i.
+x_k^T=\mathbf{h}^T_k=\frac{1}{|S_k|}\sum_{i\in S_k}\mathbf{h}_i.
 \label{eq:q1-bert}
 \end{equation}
 
@@ -86,7 +86,7 @@ x_k^T=\mathbf h^T_k=\frac{1}{|S_k|}\sum_{i\in S_k}h_i.
 
 视觉分支采用 \texttt{OpenFace} 对解码视频帧进行人脸检测、定位和跟踪\cite{baltrusaitis2018openface}，提取17项动作单元（AU）强度与18项AU出现标志，组成35维帧向量。强度与出现标志是不同类型的输出，应分别解释，字段对照以 \texttt{OpenFace} 官方AU说明为准。帧向量写为
 \begin{equation}
-\mathbf h^V_j=
+\mathbf{h}^V_j=
 [
 \mathrm{AU01}_r,\ldots,\mathrm{AU45}_r,
 \mathrm{AU01}_c,\ldots,\mathrm{AU45}_c
@@ -112,7 +112,7 @@ OpenFace输出中的帧序号与实际视频解码顺序进行交叉核验。当
 
 令 $C(W)$ 为规范化转写对应的字符目标，路径为 $\pi=(\pi_1,\ldots,\pi_L)$，$B$ 为合并重复字符并移除空白符的CTC折叠算子\cite{graves2006ctc}。M1采用满足给定转写约束的最高分路径：
 \begin{equation}
-\pi^{\ast}=\arg\max_{\pi:B(\pi)=C(W)}\sum_{t=1}^{L}\log P_t(\pi_t\mid A).
+\pi^{*}=\argmax_{\pi:B(\pi)=C(W)}\sum_{t=1}^{L}\log P_t(\pi_t\mid A).
 \label{eq:q1-ctc}
 \end{equation}
 通过动态规划求解该路径\cite{kurzinger2020ctc}，将每个词所属字符的声学位置归并为词区间，再根据声学编码器时间步映射和音轨起始偏移，换算为原素材秒级时间原点上的 $[s_k,e_k)$。式~\eqref{eq:q1-ctc} 描述最高分路径定位，不应与对所有CTC路径求和的序列概率混为一谈。
@@ -140,20 +140,20 @@ d_k=\max\left(\left|s_k^{\mathrm{M1}}-s_k^{\mathrm{B1}}\right|,\left|e_k^{\mathr
 
 文本向量由式~\eqref{eq:q1-bert} 直接关联原词。语音与视觉向量依据原素材时间戳归入M1词区间。音频与视频时间戳需先映射到同一时间原点。对 $m\in\{A,V\}$，词区间内的帧索引集合为
 \begin{equation}
-J_k^m=\{j:s_k\le \tau_j^m<e_k\}.
+J_k^m=\{j:s_k\le\tau_j^m<e_k\}.
 \label{eq:q1-frames}
 \end{equation}
 设 $u_{jr}^m\in\{0,1\}$ 为第 $j$ 帧第 $r$ 维是否有效，$n_{kr}^m$ 为该词该维的有效帧数量。当 $n_{kr}^m>0$ 时，对有效观测等权平均：
 \begin{equation}
 n_{kr}^m=\sum_{j\in J_k^m}u_{jr}^m,\qquad
-x_{kr}^m=\mathbf h^m_{kr}=\frac{\sum_{j\in J_k^m}u_{jr}^m x_{jr}^m}{n_{kr}^m}.
+x_{kr}^m=\mathbf{h}^m_{kr}=\frac{\sum_{j\in J_k^m}u_{jr}^m x_{jr}^m}{n_{kr}^m}.
 \label{eq:q1-pool}
 \end{equation}
 归属由帧时间戳判定。这里不采用尚未验证的区间重叠加权。当 $n_{kr}^m=0$ 时，对应坐标的掩码设为 False。无采样帧与有帧但全部无效属于不同原因，分别记录。为数值计算导出的零填充张量必须附带掩码，填充值不进入有效均值，也不代表真实观测\cite{wu2024missingmodality}。
 
 对视觉模态，17项AU强度聚合为词内平均强度，18项二元出现标志聚合为有效帧中的出现比例：
 \begin{equation}
-\bar c_{kr}=\frac{1}{n^V_k}\sum_{j\in J^V_k}c_{jr},\quad n^V_k>0.
+\bar{c}_{kr}=\frac{1}{n^V_k}\sum_{j\in J^V_k}c_{jr},\quad n^V_k>0.
 \label{eq:q1-presence}
 \end{equation}
 后者取值可介于0与1之间，不再是单帧的二元检测结果。词内平均提供紧凑的词级描述，但会平滑词内短暂变化，不能替代帧级动态模型。因此同时保存聚合前的原始帧特征及其引用。
@@ -252,11 +252,8 @@ M1/B1分歧中位数/最大值 & 0.000/4.080 s & 仅在匹配词上计算 \\
     \end{tabular}%
     }
     \begin{flushleft}
-    \footnotesize 注：前6行为附件1中的真实样本，末行为100条均值。词数即原文词数，文本向量与词一一对应。语音、视觉有效词指该词区间内至少有一帧有效观测。平均词区间为全部M1区间长度的均值。\(
-\text{视觉有效帧覆盖率}
-={\text{OpenFace标记成功且35维特征均为有限值的帧数}}
-/{\text{OpenFace输出的总帧数}}
-\)
+    \footnotesize 注：前6行为附件1中的真实样本，末行为100条均值。词数即原文词数，文本向量与词一一对应。语音、视觉有效词指该词区间内至少有一帧有效观测。平均词区间为全部M1区间长度的均值。视觉有效帧覆盖率
+$=\frac{\text{OpenFace标记成功且35维均为有限值的帧数}}{\text{OpenFace输出的总帧数}}$。
     \end{flushleft}
 \end{table}
 

@@ -5,19 +5,977 @@
 \section{Python 源程序}
 \renewcommand{\thesubsection}{A\thinskip.\thinskip\arabic{subsection}}
 \subsection{第1问程序}
+\begin{Python}{run\_q1\_full\_extraction.py}
 
+    '''本程序及代码是在人工智能工具辅助下完成的。所使用工具为GPT-5.6 Sol，开发机构为 OpenAI，模型版本发布日期为 2026年7月9日。'''
+    #!/usr/bin/env python3
+    """Run the frozen Q1 768/74/35 extraction chain on all 100 samples.
+    
+    The run is resumable. Raw inputs are never modified; all generated files go
+    under workspace/data_clean/q1_full and methods/Q1/probes.
+    """
+    
+    from __future__ import annotations
+    
+    import json
+    import os
+    import re
+    import subprocess
+    import time
+    from datetime import datetime, timezone
+    from difflib import SequenceMatcher
+    from pathlib import Path
+    
+    import imageio_ffmpeg
+    import numpy as np
+    import pandas as pd
+    from scipy.io import loadmat
+    from transformers import BertConfig, BertModel, BertTokenizer, Wav2Vec2ForCTC
+    
+    from run_current_chain_one_sample import (
+        aggregate,
+        decoded_video_pts,
+        mat_names,
+        openface_columns,
+    )
+    from run_probe import emission, forced, greedy_anchors, wav, word_text_features
+    
+    
+    ROOT = Path(__file__).resolve().parents[3]
+    HERE = Path(__file__).resolve().parent
+    SELECTION_PATH = HERE / "full_selection.json"
+    OUTPUT_DIR = ROOT / "workspace/data_clean/q1_full"
+    WAV_DIR = OUTPUT_DIR / "covarep_input"
+    FACE_DIR = OUTPUT_DIR / "openface"
+    REPORT_PATH = HERE / "q1_full_run_summary.json"
+    CHECKPOINT_PATH = HERE / "q1_full_run_checkpoint.json"
+    MATLAB_LOG = HERE / "q1_full_covarep_matlab.log"
+    SR = 16000
+    
+    
+    def words_from_text(text: str) -> list[str]:
+        return re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", text.replace("’", "'").upper())
+    
+    
+    def safe_name(sample_id: str) -> str:
+        return sample_id.replace("$_$", "__").replace("/", "_")
+    
+    
+    def input_wav_path(number: int, row: dict) -> Path:
+        video = ROOT / row["video"]
+        return WAV_DIR / f"{number:03d}__{video.parent.name}__{video.stem}.wav"
+    
+    
+    def convert_wavs(rows: list[dict]) -> None:
+        WAV_DIR.mkdir(parents=True, exist_ok=True)
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        for number, row in enumerate(rows, 1):
+            target = input_wav_path(number, row)
+            if target.is_file() and target.stat().st_size > 44:
+                continue
+            video = ROOT / row["video"]
+            command = [
+                ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(video),
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                str(SR),
+                "-c:a",
+                "pcm_s16le",
+                str(target),
+            ]
+            subprocess.run(command, check=True)
+    
+    
+    def run_covarep() -> None:
+        matlab = Path("/Applications/MATLAB_R2026b.app/bin/matlab")
+        covarep = ROOT / "workspace/data_clean/toolchain/covarep"
+        if not matlab.is_file():
+            raise FileNotFoundError(matlab)
+        covarep_text = str(covarep).replace("'", "''")
+        legacy_audio = str(
+            covarep / "external" / "backcompatibility_2015"
+        ).replace("'", "''")
+        input_text = str(WAV_DIR).replace("'", "''")
+        command_text = (
+            f"addpath(genpath('{covarep_text}'));"
+            f"if exist('{legacy_audio}','dir'), rmpath(genpath('{legacy_audio}')); end;"
+            f"COVAREP_feature_extraction('{input_text}',0.01);"
+        )
+        command = [str(matlab), "-batch", command_text]
+        with MATLAB_LOG.open("w", encoding="utf-8") as log:
+            completed = subprocess.run(
+                command,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=7200,
+            )
+        if completed.returncode != 0:
+            raise RuntimeError(
+                f"MATLAB COVAREP failed with exit code {completed.returncode}; "
+                f"see {MATLAB_LOG}"
+            )
+        missing = [
+            input_wav_path(number, row).with_suffix(".mat")
+            for number, row in enumerate(json.loads(SELECTION_PATH.read_text())["rows"], 1)
+            if not input_wav_path(number, row).with_suffix(".mat").is_file()
+        ]
+        if missing:
+            raise RuntimeError(f"COVAREP missing {len(missing)} MAT outputs; first={missing[0]}")
+    
+    
+    def run_openface(video: Path, out_dir: Path, binary: Path, model: Path) -> Path:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        csv_path = out_dir / f"{video.stem}.csv"
+        if not csv_path.exists():
+            command = [
+                str(binary),
+                "-f",
+                str(video),
+                "-mloc",
+                str(model),
+                "-aus",
+                "-out_dir",
+                str(out_dir),
+            ]
+            env = {
+                **os.environ,
+                "OMP_NUM_THREADS": "1",
+                "OPENBLAS_NUM_THREADS": "1",
+            }
+            completed = subprocess.run(
+                command,
+                cwd=binary.parent,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            if completed.returncode:
+                raise RuntimeError(
+                    f"OpenFace failed for {video}: {completed.stdout}\n{completed.stderr}"
+                )
+        if not csv_path.exists():
+            raise FileNotFoundError(csv_path)
+        return csv_path
+    
+    
+    def load_checkpoint() -> dict[str, dict]:
+        if not CHECKPOINT_PATH.is_file():
+            return {}
+        data = json.loads(CHECKPOINT_PATH.read_text(encoding="utf-8"))
+        return {
+            str(item["sample_id"]): item
+            for item in data.get("results", [])
+            if item.get("status") == "PASS"
+        }
+    
+    
+    def write_checkpoint(results: list[dict], failures: list[dict], started: float) -> None:
+        payload = {
+            "schema_version": 1,
+            "question_id": "Q1",
+            "scope": "100-sample Q1 768/74/35 full extraction checkpoint",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "samples_completed": len(results),
+            "failures": failures,
+            "results": results,
+            "runtime_seconds": round(time.perf_counter() - started, 3),
+        }
+        CHECKPOINT_PATH.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    
+    
+    def main() -> int:
+        started = time.perf_counter()
+        if not SELECTION_PATH.is_file():
+            raise FileNotFoundError(SELECTION_PATH)
+        selection = json.loads(SELECTION_PATH.read_text(encoding="utf-8"))
+        rows = selection["rows"]
+        if len(rows) != 100:
+            raise ValueError(f"Expected 100 selection rows, found {len(rows)}")
+    
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        convert_wavs(rows)
+        mat_files = [
+            input_wav_path(i, row).with_suffix(".mat")
+            for i, row in enumerate(rows, 1)
+        ]
+        missing_mat = {index for index, path in enumerate(mat_files, 1) if not path.is_file()}
+        if len(missing_mat) > 2:
+            raise RuntimeError(
+                "COVAREP MAT outputs are incomplete for more than two samples. "
+                "Run the standalone MATLAB batch command first, then rerun this "
+                "Python aggregation script."
+            )
+    
+        speech_path = ROOT / "workspace/data_clean/pretrained/wav2vec2-base-960h"
+        text_path = ROOT / "workspace/data_clean/pretrained/bert-base-uncased"
+        speech = Wav2Vec2ForCTC.from_pretrained(
+            speech_path, local_files_only=True, attn_implementation="eager"
+        ).eval()
+        vocab = json.loads((speech_path / "vocab.json").read_text())
+        blank = speech.config.pad_token_id
+        stride, receptive = 1, 1
+        for kernel, step in zip(speech.config.conv_kernel, speech.config.conv_stride):
+            receptive += (kernel - 1) * stride
+            stride *= step
+        tokenizer = BertTokenizer.from_pretrained(text_path, local_files_only=True)
+        text_model = BertModel.from_pretrained(
+            text_path,
+            config=BertConfig(**json.loads((text_path / "config.json").read_text())),
+            local_files_only=True,
+        ).eval()
+        face_binary = ROOT / "workspace/data_clean/toolchain/OpenFace/build/bin/FeatureExtraction"
+        face_model = ROOT / "workspace/data_clean/toolchain/OpenFace/build/bin/model/main_clnf_general.txt"
+        if not face_binary.is_file() or not face_model.is_file():
+            raise FileNotFoundError("OpenFace FeatureExtraction or CLNF model is missing")
+    
+        previous = load_checkpoint()
+        results = []
+        failures = []
+    
+        for number, row in enumerate(rows, 1):
+            sample_started = time.perf_counter()
+            sample_id = row["id"]
+            metadata_path = OUTPUT_DIR / f"{number:03d}_{safe_name(sample_id)}.json"
+            npz_path = OUTPUT_DIR / f"{number:03d}_{safe_name(sample_id)}.npz"
+            refs_path = OUTPUT_DIR / f"{number:03d}_vision_frame_refs.json"
+            if sample_id in previous and metadata_path.is_file() and npz_path.is_file() and refs_path.is_file():
+                results.append(previous[sample_id])
+                print(f"RESUME {number}/100 {sample_id}", flush=True)
+                continue
+    
+            result = {"sample_id": sample_id, "number": number, "status": "FAIL"}
+            try:
+                video = ROOT / row["video"]
+                words = words_from_text(row["text"])
+                wav_path = input_wav_path(number, row)
+                if number in missing_mat:
+                    audio_features = np.empty((0, 74), dtype=np.float64)
+                    audio_names = [f"COVAREP_{i:02d}" for i in range(74)]
+                    audio_times = np.empty(0, dtype=np.float64)
+                    audio_missing_reason = (
+                        "COVAREP failed on the source WAV; no audio feature values "
+                        "were imputed."
+                    )
+                else:
+                    covarep = loadmat(wav_path.with_suffix(".mat"))
+                    audio_features = np.asarray(covarep["features"], dtype=np.float64)
+                    audio_names = mat_names(covarep["names"])
+                    audio_times = 0.005 + np.arange(len(audio_features), dtype=np.float64) * 0.01
+                    audio_missing_reason = None
+    
+                face_csv = run_openface(video, FACE_DIR / f"{number:03d}", face_binary, face_model)
+                face = pd.read_csv(face_csv)
+                face.columns = face.columns.str.strip()
+                intensity, presence = openface_columns(face)
+                au_names = intensity + presence
+                success = (
+                    pd.to_numeric(face["success"], errors="coerce")
+                    .fillna(0)
+                    .to_numpy(dtype=np.int64)
+                    == 1
+                )
+                csv_vision_times = pd.to_numeric(
+                    face["timestamp"], errors="coerce"
+                ).to_numpy(dtype=np.float64)
+                vision_features = face[au_names].apply(
+                    pd.to_numeric, errors="coerce"
+                ).to_numpy(dtype=np.float64)
+                vision_valid = success & np.isfinite(vision_features).all(axis=1)
+                frame_ids = pd.to_numeric(face["frame"], errors="coerce").fillna(-1).to_numpy(dtype=np.int64)
+                pts = decoded_video_pts(video)
+                if len(pts) == len(csv_vision_times):
+                    pts_delta = np.abs(pts - csv_vision_times)
+                    sequential_frames = np.array_equal(frame_ids, np.arange(1, len(frame_ids) + 1))
+                    if sequential_frames:
+                        vision_times = pts[frame_ids - 1]
+                        pts_assigned_delta = np.abs(vision_times - pts)
+                    else:
+                        vision_times = csv_vision_times
+                        pts_assigned_delta = np.array([])
+                else:
+                    pts_delta = np.array([])
+                    pts_assigned_delta = np.array([])
+                    sequential_frames = False
+                    vision_times = csv_vision_times
+    
+                x = wav(video)
+                duration = len(x) / SR
+                emissions = emission(speech, x)
+                m1_intervals, confidence = forced(
+                    emissions, words, vocab, blank, duration, stride, receptive
+                )
+                b1_intervals, matched, decoded_words = greedy_anchors(
+                    emissions, words, vocab, blank, duration, stride, receptive
+                )
+                text_features = word_text_features(words, tokenizer, text_model)
+                aligned = aggregate(
+                    m1_intervals,
+                    text_features,
+                    audio_times,
+                    audio_features,
+                    vision_times,
+                    vision_features,
+                    vision_valid,
+                    frame_ids,
+                )
+                if audio_missing_reason is not None:
+                    aligned["audio"] = np.zeros((len(words), 74), dtype=np.float32)
+                    aligned["audio_mask"] = np.zeros((len(words), 74), dtype=bool)
+                    aligned["audio_frame_counts"] = np.zeros(len(words), dtype=np.int32)
+                baseline_aligned = aggregate(
+                    b1_intervals,
+                    text_features,
+                    audio_times,
+                    audio_features,
+                    vision_times,
+                    vision_features,
+                    vision_valid,
+                    frame_ids,
+                )
+                if audio_missing_reason is not None:
+                    baseline_aligned["audio"] = np.zeros((len(words), 74), dtype=np.float32)
+                    baseline_aligned["audio_mask"] = np.zeros((len(words), 74), dtype=bool)
+                    baseline_aligned["audio_frame_counts"] = np.zeros(len(words), dtype=np.int32)
+                legal = bool(
+                    np.all(m1_intervals[:, 0] >= 0)
+                    and np.all(m1_intervals[:, 1] <= duration + 1e-8)
+                    and np.all(m1_intervals[:, 1] > m1_intervals[:, 0])
+                    and np.all(np.diff(m1_intervals[:, 0]) >= 0)
+                )
+                baseline_legal = bool(
+                    np.all(b1_intervals[:, 0] >= 0)
+                    and np.all(b1_intervals[:, 1] <= duration + 1e-8)
+                    and np.all(b1_intervals[:, 1] > b1_intervals[:, 0])
+                    and np.all(np.diff(b1_intervals[:, 0]) >= 0)
+                )
+                np.savez_compressed(
+                    npz_path,
+                    intervals_seconds=m1_intervals,
+                    text=aligned["text"],
+                    audio=aligned["audio"],
+                    audio_mask=aligned["audio_mask"],
+                    vision=aligned["vision"],
+                    vision_mask=aligned["vision_mask"],
+                    audio_frame_counts=aligned["audio_frame_counts"],
+                    vision_frame_counts=aligned["vision_frame_counts"],
+                )
+                refs_path.write_text(
+                    json.dumps(aligned["vision_frame_refs"], indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                baseline_npz = OUTPUT_DIR / f"{number:03d}_{safe_name(sample_id)}_b1.npz"
+                baseline_refs = OUTPUT_DIR / f"{number:03d}_vision_frame_refs_b1.json"
+                np.savez_compressed(
+                    baseline_npz,
+                    intervals_seconds=b1_intervals,
+                    text=baseline_aligned["text"],
+                    audio=baseline_aligned["audio"],
+                    audio_mask=baseline_aligned["audio_mask"],
+                    vision=baseline_aligned["vision"],
+                    vision_mask=baseline_aligned["vision_mask"],
+                    audio_frame_counts=baseline_aligned["audio_frame_counts"],
+                    vision_frame_counts=baseline_aligned["vision_frame_counts"],
+                )
+                baseline_refs.write_text(
+                    json.dumps(baseline_aligned["vision_frame_refs"], indent=2) + "\n",
+                    encoding="utf-8",
+                )
+    
+                similarity = SequenceMatcher(
+                    None, words, decoded_words, autojunk=False
+                ).ratio()
+                matched_fraction = float(sum(matched) / max(len(words), 1))
+                mismatch_warning = bool(similarity < 0.7 or matched_fraction < 0.5)
+                result.update(
+                    {
+                        "status": "PASS" if legal and baseline_legal else "FAIL",
+                        "source_video": str(video.relative_to(ROOT)),
+                        "source_text": row["text"],
+                        "transcript_source": "label-100.xlsx",
+                        "alignment_text_role": "known_transcript_constraint_for_M1",
+                        "words": words,
+                        "free_decode_words": decoded_words,
+                        "decoded_words": decoded_words,
+                        "decoded_word_role": "Wav2Vec2_greedy_free_decode_for_B1_diagnostic_only",
+                        "free_decode_similarity": float(similarity),
+                        "free_decode_matched_anchor_fraction": matched_fraction,
+                        "transcript_mismatch_warning": mismatch_warning,
+                        "annotation_prompt": (
+                            "CHECK_SOURCE_TRANSCRIPT_VS_VIDEO"
+                            if mismatch_warning
+                            else None
+                        ),
+                        "duration_seconds": duration,
+                        "word_count": len(words),
+                        "legal_m1_intervals": legal,
+                        "legal_b1_intervals": baseline_legal,
+                        "m1_intervals_seconds": m1_intervals.tolist(),
+                        "m1_confidence_diagnostic": confidence,
+                        "b1_matched_anchor_count": int(sum(matched)),
+                        "b1_unmatched_word_count": int(len(words) - sum(matched)),
+                        "b1_disagreement_seconds": [
+                            float(
+                                max(
+                                    abs(m1_intervals[i, 0] - b1_intervals[i, 0]),
+                                    abs(m1_intervals[i, 1] - b1_intervals[i, 1]),
+                                )
+                            )
+                            if matched[i]
+                            else None
+                            for i in range(len(words))
+                        ],
+                        "feature_shapes": {
+                            "text": list(aligned["text"].shape),
+                            "audio": list(aligned["audio"].shape),
+                            "vision": list(aligned["vision"].shape),
+                        },
+                        "baseline_feature_shapes": {
+                            "text": list(baseline_aligned["text"].shape),
+                            "audio": list(baseline_aligned["audio"].shape),
+                            "vision": list(baseline_aligned["vision"].shape),
+                        },
+                        "all_features_finite": bool(
+                            np.isfinite(aligned["text"]).all()
+                            and np.isfinite(aligned["audio"]).all()
+                            and np.isfinite(aligned["vision"]).all()
+                        ),
+                        "baseline_all_features_finite": bool(
+                            np.isfinite(baseline_aligned["text"]).all()
+                            and np.isfinite(baseline_aligned["audio"]).all()
+                            and np.isfinite(baseline_aligned["vision"]).all()
+                        ),
+                        "audio_zero_columns": [
+                            audio_names[i]
+                            for i in range(len(audio_names))
+                            if np.all(audio_features[:, i] == 0)
+                        ],
+                        "audio_missing_reason": audio_missing_reason,
+                        "audio_valid": audio_missing_reason is None,
+                        "vision_valid_frames": int(vision_valid.sum()),
+                        "vision_total_frames": int(len(vision_valid)),
+                        "vision_coverage_fraction": float(vision_valid.mean()),
+                        "audio_frame_counts_per_word": aligned["audio_frame_counts"].tolist(),
+                        "vision_frame_counts_per_word": aligned["vision_frame_counts"].tolist(),
+                        "pts_cross_check": {
+                            "decoded_frame_count": int(len(pts)),
+                            "openface_frame_count": int(len(csv_vision_times)),
+                            "frame_count_match": bool(len(pts) == len(csv_vision_times)),
+                            "frame_ids_sequential_one_based": bool(sequential_frames),
+                            "pooling_timestamp_source": (
+                                "decoded_pts" if len(pts_assigned_delta) else "openface_csv"
+                            ),
+                            "strictly_increasing_pts": bool(
+                                len(pts) < 2 or np.all(np.diff(pts) > 0)
+                            ),
+                            "csv_timestamp_max_abs_delta_seconds": (
+                                float(pts_delta.max()) if len(pts_delta) else None
+                            ),
+                            "csv_timestamp_mean_abs_delta_seconds": (
+                                float(pts_delta.mean()) if len(pts_delta) else None
+                            ),
+                            "assigned_pts_max_abs_delta_seconds": (
+                                float(pts_assigned_delta.max())
+                                if len(pts_assigned_delta)
+                                else None
+                            ),
+                        },
+                        "outputs": {
+                            "npz": str(npz_path.relative_to(ROOT)),
+                            "vision_frame_refs": str(refs_path.relative_to(ROOT)),
+                            "baseline_npz": str(baseline_npz.relative_to(ROOT)),
+                            "baseline_vision_frame_refs": str(baseline_refs.relative_to(ROOT)),
+                        },
+                    }
+                )
+                metadata_path.write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                results.append(result)
+                print(
+                    f"PASS {number}/100 {sample_id} "
+                    f"mismatch={mismatch_warning} "
+                    f"runtime={time.perf_counter() - sample_started:.1f}s",
+                    flush=True,
+                )
+            except Exception as exc:
+                result.update(
+                    {
+                        "error_type": type(exc).__name__,
+                        "error": str(exc),
+                    }
+                )
+                failures.append(result)
+                print(f"FAIL {number}/100 {sample_id}: {exc}", flush=True)
+            write_checkpoint(results, failures, started)
+    
+        report = {
+            "schema_version": 1,
+            "question_id": "Q1",
+            "scope": "100-sample Q1 768/74/35 full extraction",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "samples_requested": 100,
+            "samples_completed": len(results),
+            "failures": failures,
+            "status": "PASS" if len(results) == 100 and not failures else "FAIL",
+            "results": results,
+            "runtime_seconds": round(time.perf_counter() - started, 3),
+            "limitations": [
+                "COVAREP upstream output has already replaced NaN values with zero.",
+                "OpenFace success is an extraction flag, not a human facial-quality label.",
+                "free_decode_words is a diagnostic free decode, not a transcript truth source.",
+                "transcript_mismatch_warning requires source_text versus video review.",
+            ],
+        }
+        REPORT_PATH.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(
+            json.dumps(
+                {
+                    "status": report["status"],
+                    "samples_completed": report["samples_completed"],
+                    "failures": len(failures),
+                    "runtime_seconds": report["runtime_seconds"],
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0 if report["status"] == "PASS" else 1
+    
+    
+    if __name__ == "__main__":
+        raise SystemExit(main())
+    
+
+\end{Python}
 \clearpage
 
 \subsection{第2问程序}
 
 \vspace{-2ex}
-\begin{Python}{mip1.py}
+\begin{Python}{v31model.py}
 
+    """MTP-P-RMF V3.1 — condensed core (single file).
+
+    text (frozen BERT + LoRA)      \
+    audio                           }  independent temporal encoders (3x)
+    vision                         /
+        -> content-masked time pooling
+        -> learned per-sample modality gate  (softmax(MLP(h_m)))
+        -> shared head -> classification head (3 classes) + regression head (3·tanh)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Dict, Optional
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+
+# --------------------------- 配置 ---------------------------
+
+@dataclass(frozen=True)
+class V31Config:
+    d_model: int = 64
+    nhead: int = 4
+    temporal_layers: int = 1
+    dropout: float = 0.20
+    freeze_bert: bool = True
+    lora_rank: int = 8
+    lora_alpha: float = 16.0
+
+    @classmethod
+    def from_checkpoint(cls, model_config: Dict) -> "V31Config":
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: model_config[k] for k in names if k in model_config})
+
+
+V31_CLASS_WEIGHTS = (1.03790848, 1.17229711, 0.78979442)
+V31_CONSISTENCY = 0.15
+V31_CONSISTENCY_TEMPERATURE = 0.10
+
+# 完整 checkpoint 中保存但 V3.1 前向不使用的模块（位置级代理/门控/全局融合）
+DEAD_PREFIXES = ("gate.", "global_fusion.", "local_proxy.")
+FROZEN_BERT_PREFIX = "text_encoder.bert."
+
+
+# ------------------ 文本编码器（冻结 BERT + LoRA） ------------------
+
+class BertTextEncoder(nn.Module):
+    """冻结 BERT，全部注意力 Q/V 投影施加 LoRA 低秩适配。"""
+
+    def __init__(self, model_name_or_path: str, freeze: bool = True,
+                 lora_rank: int = 0, lora_alpha: float = 16.0) -> None:
+        super().__init__()
+        from transformers import AutoModel
+        self.bert = AutoModel.from_pretrained(model_name_or_path)
+        self.output_dim = int(self.bert.config.hidden_size)
+        self.freeze = bool(freeze)
+        self.lora_rank = int(lora_rank)
+        if self.freeze:
+            for parameter in self.bert.parameters():
+                parameter.requires_grad_(False)
+            self.bert.eval()
+        self.lora_A = nn.ParameterList()
+        self.lora_B = nn.ParameterList()
+        if self.freeze and self.lora_rank > 0:
+            scale = float(lora_alpha) / float(self.lora_rank)
+            for layer in self.bert.encoder.layer:
+                for name in ("query", "value"):
+                    linear = getattr(layer.attention.self, name)
+                    A = nn.Parameter(torch.randn(self.lora_rank, linear.in_features) * 0.02)
+                    B = nn.Parameter(torch.zeros(linear.out_features, self.lora_rank))
+                    self.lora_A.append(A)
+                    self.lora_B.append(B)
+                    linear.register_forward_hook(self._lora_hook(A, B, scale))
+
+    @staticmethod
+    def _lora_hook(A, B, scale):
+        def hook(module, inputs, output):
+            x = inputs[0]
+            delta = torch.matmul(torch.matmul(x, A.t()), B.t()) * scale
+            return output + delta.to(output.dtype)
+        return hook
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze:
+            self.bert.eval()
+        return self
+
+    def forward(self, input_ids, attention_mask, token_type_ids):
+        context = torch.no_grad() if (self.freeze and len(self.lora_A) == 0) \
+            else torch.enable_grad()
+        with context:
+            return self.bert(input_ids=input_ids, attention_mask=attention_mask,
+                             token_type_ids=token_type_ids,
+                             return_dict=True).last_hidden_state
+
+
+# ------------------------ 独立时序编码器 ------------------------
+
+class IndependentTemporalEncoders(nn.Module):
+    """每模态一层参数独立的全注意力 Transformer（仅屏蔽填充位）。"""
+
+    def __init__(self, config: V31Config) -> None:
+        super().__init__()
+        self.encoders = nn.ModuleList()
+        for _ in range(3):
+            layer = nn.TransformerEncoderLayer(
+                d_model=config.d_model, nhead=config.nhead,
+                dim_feedforward=4 * config.d_model, dropout=config.dropout,
+                activation="gelu", batch_first=True, norm_first=True)
+            self.encoders.append(nn.TransformerEncoder(layer, num_layers=config.temporal_layers))
+
+    def forward(self, features: Tensor, content_mask: Tensor) -> Tensor:
+        padding = ~content_mask.bool()
+        outputs = [enc(features[:, m], src_key_padding_mask=padding)
+                   for m, enc in enumerate(self.encoders)]
+        return torch.stack(outputs, dim=1)
+
+
+# ------------------------- 模态门控融合 -------------------------
+
+class ModalityGateFusion(nn.Module):
+    """学习式样本级模态门控：fused = Σ_m softmax(MLP(h_m))·h_m。
+
+    softmax 权重即解释输出的 modality_weights。"""
+
+    def __init__(self, config: V31Config) -> None:
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.Linear(config.d_model, config.d_model), nn.GELU(),
+            nn.Dropout(config.dropout), nn.Linear(config.d_model, 1))
+
+    def forward(self, pooled: Tensor):
+        logits = self.network(pooled).squeeze(-1)
+        weights = torch.softmax(logits, dim=1)
+        fused = (weights.unsqueeze(-1) * pooled).sum(dim=1)
+        return fused, weights
+
+
+# --------------------------- 主模型 ---------------------------
+
+class MTPPRMF(nn.Module):
+    """MTP-P-RMF V3.1 前向：投影编码 → 独立时序 → 掩码池化 → 门控融合 → 双头。"""
+
+    def __init__(self, text_encoder: nn.Module, text_width: int,
+                 config: Optional[V31Config] = None) -> None:
+        super().__init__()
+        self.config = config or V31Config()
+        self.text_encoder = text_encoder
+        d_model = self.config.d_model
+        self.projections = nn.ModuleList(
+            [nn.Linear(text_width, d_model), nn.Linear(74, d_model), nn.Linear(35, d_model)])
+        self.position = nn.Parameter(torch.randn(1, 1, 50, d_model) * 0.02)
+        self.modality = nn.Parameter(torch.randn(1, 3, 1, d_model) * 0.02)
+        self.availability = nn.Embedding(2, d_model)
+        self.temporal = IndependentTemporalEncoders(self.config)
+        self.modality_gate = ModalityGateFusion(self.config)
+        self.head = nn.Sequential(nn.Linear(d_model, d_model), nn.GELU(),
+                                  nn.Dropout(self.config.dropout))
+        self.classification_head = nn.Linear(d_model, 3)
+        self.regression_head = nn.Linear(d_model, 1)
+
+    def _raw_features(self, batch: Dict[str, Tensor]) -> Tensor:
+        cached_text = batch.get("clean_text_features")
+        if cached_text is None:
+            text = self.text_encoder(batch["input_ids"], batch["attention_mask"],
+                                     batch["token_type_ids"])
+        else:
+            affected = batch["artificial_missing_mask"][:, 0].any(dim=-1)
+            if affected.any():
+                encoded = self.text_encoder(batch["input_ids"][affected],
+                                            batch["attention_mask"][affected],
+                                            batch["token_type_ids"][affected])
+                text = cached_text.to(encoded.dtype).clone()
+                text[affected] = encoded
+            else:
+                text = cached_text
+        text = text.to(self.projections[0].weight.dtype)
+        return torch.stack((self.projections[0](text), self.projections[1](batch["audio"]),
+                            self.projections[2](batch["vision"])), dim=1)
+
+    def forward(self, batch: Dict[str, Tensor]) -> Dict[str, Tensor]:
+        features = self._raw_features(batch)
+        features = features + self.position + self.modality \
+            + self.availability(batch["observed_mask"].long())
+        encoded = self.temporal(features, batch["content_mask"])
+        content = batch["content_mask"][:, None, :, None].to(encoded.dtype)
+        encoded = encoded * content
+        pooled = (encoded * content).sum(dim=2) / content.sum(dim=2).clamp_min(1.0)
+        fused, weights = self.modality_gate(pooled)
+        hidden = self.head(fused)
+        return {
+            "classification_logits": self.classification_head(hidden),
+            "regression_prediction": 3.0 * torch.tanh(
+                self.regression_head(hidden).squeeze(-1)),
+            "modality_weights": weights,
+            "fused": fused,
+        }
+
+
+# -------------------- 构建与 checkpoint 加载 --------------------
+
+def build_v31(model_name_or_path: str, text_encoder: Optional[nn.Module] = None) -> MTPPRMF:
+    config = V31Config()
+    if text_encoder is None:
+        text_encoder = BertTextEncoder(model_name_or_path, freeze=config.freeze_bert,
+                                       lora_rank=config.lora_rank,
+                                       lora_alpha=config.lora_alpha)
+    return MTPPRMF(text_encoder, int(getattr(text_encoder, "output_dim")), config)
+
+
+def load_v31_weights(model: nn.Module, checkpoint_path, device: str = "cpu") -> Dict:
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
+    state = {name: value for name, value in checkpoint["model_state"].items()
+             if not any(name.startswith(p) for p in DEAD_PREFIXES)}
+    missing, unexpected = model.load_state_dict(state, strict=False)
+    invalid_missing = [n for n in missing if not n.startswith(FROZEN_BERT_PREFIX)]
+    if invalid_missing or unexpected:
+        raise RuntimeError("checkpoint mismatch: invalid missing=%r unexpected=%r"
+                           % (invalid_missing, unexpected))
+    return checkpoint
+
+
+def build_v31_from_checkpoint(bert_path: str, checkpoint_path: Path,
+                              device: str = "cpu") -> MTPPRMF:
+    model = build_v31(bert_path)
+    load_v31_weights(model, checkpoint_path, device)
+    return model.eval()
+
+
+# --------------------------- 目标函数 ---------------------------
+
+def regression_soft_classes(regression_prediction: Tensor,
+                            temperature: float = V31_CONSISTENCY_TEMPERATURE) -> Tensor:
+    """回归值到软三分类：边界为相邻类别边界中点 b1=-1/6、b2=1/12。"""
+    lower, upper = -1.0 / 6.0, 1.0 / 12.0
+    g1 = torch.sigmoid((regression_prediction - lower) / temperature)
+    g2 = torch.sigmoid((regression_prediction - upper) / temperature)
+    q = torch.stack([1.0 - g1, g1 - g2, g2], dim=-1).clamp_min(1e-6)
+    return q / q.sum(dim=-1, keepdim=True)
+
+
+class V31Objective(nn.Module):
+    """V3.1 目标：类别加权 CE + MSE + 一致性 KL（回归为停止梯度软教师）。"""
+
+    def __init__(self, class_weights=V31_CLASS_WEIGHTS,
+                 consistency: float = V31_CONSISTENCY,
+                 temperature: float = V31_CONSISTENCY_TEMPERATURE) -> None:
+        super().__init__()
+        self.consistency = float(consistency)
+        self.temperature = float(temperature)
+        self.register_buffer("class_weights", torch.tensor(class_weights, dtype=torch.float32))
+
+    def forward(self, output: Dict[str, Tensor], batch: Dict[str, Tensor]) -> Dict[str, Tensor]:
+        logits = output["classification_logits"]
+        classification = F.cross_entropy(
+            logits, batch["classification_label"],
+            weight=self.class_weights.to(logits.dtype))
+        regression = F.mse_loss(output["regression_prediction"], batch["regression_label"])
+        if self.consistency > 0.0:
+            soft_target = regression_soft_classes(
+                output["regression_prediction"], self.temperature).detach()
+            consistency = F.kl_div(
+                F.log_softmax(logits, dim=-1), soft_target, reduction="batchmean")
+        else:
+            consistency = classification.new_zeros(())
+        return {
+            "loss": classification + regression + self.consistency * consistency,
+            "classification_loss": classification,
+            "regression_loss": regression,
+            "consistency_loss": consistency,
+        }
     
 \end{Python}
 
-\clearpage
-\subsection{第3问程序}
+\section{结果数据}
+\renewcommand{\thesubsection}{B\thinskip.\thinskip\arabic{subsection}}
+\setcounter{subsection}{0}
+
+\subsection{100条样本的特征提取结果}
+
+\begin{longtable}{@{}c l r c c c c@{}}
+    \caption{100样本特征汇总}\\
+    \toprule
+    编号 & 原始样本ID & 原素材时长（秒） & 文本特征形状 & 音频特征形状 & 视觉特征形状 & 对齐粒度 \\
+    \midrule
+    \endfirsthead
+    
+    \multicolumn{7}{l}{\small 续表}\\
+    \toprule
+    编号 & 原始样本ID & 原素材时长（秒） & 文本特征形状 & 音频特征形状 & 视觉特征形状 & 对齐粒度 \\
+    \midrule
+    \endhead
+    
+    \bottomrule
+    \endlastfoot
+    
+    001 & -3g5yACwYnA\$\_\$13 & 5.399125 & $15 \times 768$ & $15 \times 74$ & $15 \times 35$ & 词级 \\
+    002 & -3g5yACwYnA\$\_\$3 & 14.327875 & $29 \times 768$ & $29 \times 74$ & $29 \times 35$ & 词级 \\
+    003 & -3g5yACwYnA\$\_\$2 & 9.2313125 & $14 \times 768$ & $14 \times 74$ & $14 \times 35$ & 词级 \\
+    004 & -3g5yACwYnA\$\_\$9 & 8.696125 & $23 \times 768$ & $23 \times 74$ & $23 \times 35$ & 词级 \\
+    005 & -3nNcZdcdvU\$\_\$5 & 7.7885625 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    006 & -HwX2H8Z4hY\$\_\$2 & 3.9158125 & $7 \times 768$ & $7 \times 74$ & $7 \times 35$ & 词级 \\
+    007 & -HwX2H8Z4hY\$\_\$5 & 5.5440625 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    008 & -HwX2H8Z4hY\$\_\$6 & 3.256 & $7 \times 768$ & $7 \times 74$ & $7 \times 35$ & 词级 \\
+    009 & -HwX2H8Z4hY\$\_\$9 & 7.6363125 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    010 & -NFrJFQijFE\$\_\$1 & 5.658875 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    011 & -NFrJFQijFE\$\_\$2 & 6.6983125 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    012 & -THoVjtIkeU\$\_\$12 & 14.8055625 & $39 \times 768$ & $39 \times 74$ & $39 \times 35$ & 词级 \\
+    013 & -THoVjtIkeU\$\_\$2 & 4.230875 & $10 \times 768$ & $10 \times 74$ & $10 \times 35$ & 词级 \\
+    014 & -THoVjtIkeU\$\_\$6 & 7.982875 & $30 \times 768$ & $30 \times 74$ & $30 \times 35$ & 词级 \\
+    015 & -UuX1xuaiiE\$\_\$1 & 10.2675 & $27 \times 768$ & $27 \times 74$ & $27 \times 35$ & 词级 \\
+    016 & -UuX1xuaiiE\$\_\$0 & 3.575875 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    017 & -UuX1xuaiiE\$\_\$3 & 4.038375 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    018 & -UuX1xuaiiE\$\_\$6 & 7.9438125 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    019 & -a55Q6RWvTA\$\_\$3 & 22.0833125 & $65 \times 768$ & $65 \times 74$ & $65 \times 35$ & 词级 \\
+    020 & -aNfi7CP8vM\$\_\$7 & 8.5376875 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    021 & -aqamKhZ1Ec\$\_\$0 & 10.8901875 & $13 \times 768$ & $13 \times 74$ & $13 \times 35$ & 词级 \\
+    022 & -dxfTGcXJoc\$\_\$1 & 16.018125 & $36 \times 768$ & $36 \times 74$ & $36 \times 35$ & 词级 \\
+    023 & -dxfTGcXJoc\$\_\$0 & 20.410375 & $38 \times 768$ & $38 \times 74$ & $38 \times 35$ & 词级 \\
+    024 & -dxfTGcXJoc\$\_\$2 & 16.6331875 & $32 \times 768$ & $32 \times 74$ & $32 \times 35$ & 词级 \\
+    025 & -dxfTGcXJoc\$\_\$6 & 12.6284375 & $28 \times 768$ & $28 \times 74$ & $28 \times 35$ & 词级 \\
+    026 & -egA8-b7-3M\$\_\$26 & 5.9205625 & $15 \times 768$ & $15 \times 74$ & $15 \times 35$ & 词级 \\
+    027 & -egA8-b7-3M\$\_\$17 & 7.09525 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    028 & -egA8-b7-3M\$\_\$18 & 8.2656875 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    029 & -egA8-b7-3M\$\_\$16 & 5.483 & $11 \times 768$ & $11 \times 74$ & $11 \times 35$ & 词级 \\
+    030 & -egA8-b7-3M\$\_\$13 & 4.023875 & $11 \times 768$ & $11 \times 74$ & $11 \times 35$ & 词级 \\
+    031 & -egA8-b7-3M\$\_\$1 & 10.15625 & $19 \times 768$ & $19 \times 74$ & $19 \times 35$ & 词级 \\
+    032 & -egA8-b7-3M\$\_\$6 & 6.183125 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    033 & -egA8-b7-3M\$\_\$9 & 4.936125 & $10 \times 768$ & $10 \times 74$ & $10 \times 35$ & 词级 \\
+    034 & -egA8-b7-3M\$\_\$20 & 6.4744375 & $20 \times 768$ & $20 \times 74$ & $20 \times 35$ & 词级 \\
+    035 & -iRBcNs9oI8\$\_\$3 & 5.53825 & $8 \times 768$ & $8 \times 74$ & $8 \times 35$ & 词级 \\
+    036 & -iRBcNs9oI8\$\_\$7 & 4.00575 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    037 & -iRBcNs9oI8\$\_\$6 & 2.8204375 & $5 \times 768$ & $5 \times 74$ & $5 \times 35$ & 词级 \\
+    038 & -iRBcNs9oI8\$\_\$9 & 3.3740625 & $5 \times 768$ & $5 \times 74$ & $5 \times 35$ & 词级 \\
+    039 & -iRBcNs9oI8\$\_\$8 & 8.0260625 & $21 \times 768$ & $21 \times 74$ & $21 \times 35$ & 词级 \\
+    040 & -lzEya4AM\_4\$\_\$5 & 7.5696875 & $19 \times 768$ & $19 \times 74$ & $19 \times 35$ & 词级 \\
+    041 & -lzEya4AM\_4\$\_\$6 & 14.740375 & $43 \times 768$ & $43 \times 74$ & $43 \times 35$ & 词级 \\
+    042 & -mJ2ud6oKI8\$\_\$1 & 6.0545 & $13 \times 768$ & $13 \times 74$ & $13 \times 35$ & 词级 \\
+    043 & -mJ2ud6oKI8\$\_\$2 & 5.7016875 & $11 \times 768$ & $11 \times 74$ & $11 \times 35$ & 词级 \\
+    044 & -mJ2ud6oKI8\$\_\$6 & 2.228125 & $5 \times 768$ & $5 \times 74$ & $5 \times 35$ & 词级 \\
+    045 & -mJ2ud6oKI8\$\_\$9 & 6.90875 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    046 & -mJ2ud6oKI8\$\_\$8 & 4.171375 & $11 \times 768$ & $11 \times 74$ & $11 \times 35$ & 词级 \\
+    047 & -mqbVkbCndg\$\_\$0 & 6.3855 & $14 \times 768$ & $14 \times 74$ & $14 \times 35$ & 词级 \\
+    048 & -t217m2on-s\$\_\$2 & 5.6301875 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    049 & -t217m2on-s\$\_\$7 & 17.026375 & $45 \times 768$ & $45 \times 74$ & $45 \times 35$ & 词级 \\
+    050 & -tANM6ETl\_M\$\_\$3 & 6.603625 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    051 & -tPCytz4rww\$\_\$11 & 5.3785625 & $17 \times 768$ & $17 \times 74$ & $17 \times 35$ & 词级 \\
+    052 & -tPCytz4rww\$\_\$10 & 4.6788125 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    053 & -tPCytz4rww\$\_\$12 & 11.7361875 & $26 \times 768$ & $26 \times 74$ & $26 \times 35$ & 词级 \\
+    054 & -tPCytz4rww\$\_\$16 & 7.1391875 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    055 & -tPCytz4rww\$\_\$18 & 6.5688125 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    056 & -vxjVxOeScU\$\_\$4 & 9.0370625 & $21 \times 768$ & $21 \times 74$ & $21 \times 35$ & 词级 \\
+    057 & -wMB\_hJL-3o\$\_\$7 & 5.9755625 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    058 & -wny0OAz3g8\$\_\$1 & 6.7765625 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    059 & -wny0OAz3g8\$\_\$0 & 3.274 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    060 & -wny0OAz3g8\$\_\$3 & 6.099875 & $20 \times 768$ & $20 \times 74$ & $20 \times 35$ & 词级 \\
+    061 & -wny0OAz3g8\$\_\$2 & 6.5226875 & $23 \times 768$ & $23 \times 74$ & $23 \times 35$ & 词级 \\
+    062 & -wny0OAz3g8\$\_\$5 & 6.7414375 & $20 \times 768$ & $20 \times 74$ & $20 \times 35$ & 词级 \\
+    063 & -wny0OAz3g8\$\_\$7 & 7.9105 & $29 \times 768$ & $29 \times 74$ & $29 \times 35$ & 词级 \\
+    064 & -wny0OAz3g8\$\_\$9 & 6.0435 & $20 \times 768$ & $20 \times 74$ & $20 \times 35$ & 词级 \\
+    065 & -571d8cVauQ\$\_\$0 & 4.9923125 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    066 & -571d8cVauQ\$\_\$5 & 15.11525 & $43 \times 768$ & $43 \times 74$ & $43 \times 35$ & 词级 \\
+    067 & -I\_e4mIh0yE\$\_\$1 & 7.4443125 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    068 & -I\_e4mIh0yE\$\_\$3 & 8.994375 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    069 & -UacrmKiTn4\$\_\$10 & 7.2420625 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    070 & -UacrmKiTn4\$\_\$4 & 4.6819375 & $14 \times 768$ & $14 \times 74$ & $14 \times 35$ & 词级 \\
+    071 & -hnBHBN8p5A\$\_\$7 & 7.3085625 & $13 \times 768$ & $13 \times 74$ & $13 \times 35$ & 词级 \\
+    072 & -hnBHBN8p5A\$\_\$6 & 6.3328125 & $13 \times 768$ & $13 \times 74$ & $13 \times 35$ & 词级 \\
+    073 & -qDkUB0GgYY\$\_\$6 & 4.6146875 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    074 & -uywlfIYOS8\$\_\$4 & 5.881125 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    075 & -6rXp3zJ3kc\$\_\$8 & 12.738 & $34 \times 768$ & $34 \times 74$ & $34 \times 35$ & 词级 \\
+    076 & -9y-fZ3swSY\$\_\$0 & 6.757 & $22 \times 768$ & $22 \times 74$ & $22 \times 35$ & 词级 \\
+    077 & -9y-fZ3swSY\$\_\$4 & 2.6648125 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    078 & -9y-fZ3swSY\$\_\$8 & 4.917 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    079 & -AUZQgSxyPQ\$\_\$2 & 22.4045625 & $41 \times 768$ & $41 \times 74$ & $41 \times 35$ & 词级 \\
+    080 & -HeZS2-Prhc\$\_\$2 & 8.150875 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    081 & -MeTTeMJBNc\$\_\$0 & 9.2183125 & $21 \times 768$ & $21 \times 74$ & $21 \times 35$ & 词级 \\
+    082 & -MeTTeMJBNc\$\_\$13 & 5.2555 & $14 \times 768$ & $14 \times 74$ & $14 \times 35$ & 词级 \\
+    083 & -MeTTeMJBNc\$\_\$7 & 10.4113125 & $31 \times 768$ & $31 \times 74$ & $31 \times 35$ & 词级 \\
+    084 & -RfYyzHpjk4\$\_\$11 & 5.074875 & $17 \times 768$ & $17 \times 74$ & $17 \times 35$ & 词级 \\
+    085 & -RfYyzHpjk4\$\_\$8 & 4.532375 & $17 \times 768$ & $17 \times 74$ & $17 \times 35$ & 词级 \\
+    086 & -RfYyzHpjk4\$\_\$2 & 5.3918125 & $25 \times 768$ & $25 \times 74$ & $25 \times 35$ & 词级 \\
+    087 & -UUCSKoHeMA\$\_\$0 & 7.73225 & $18 \times 768$ & $18 \times 74$ & $18 \times 35$ & 词级 \\
+    088 & -ri04Z7vwnc\$\_\$0 & 2.76325 & $8 \times 768$ & $8 \times 74$ & $8 \times 35$ & 词级 \\
+    089 & -ri04Z7vwnc\$\_\$2 & 5.913375 & $16 \times 768$ & $16 \times 74$ & $16 \times 35$ & 词级 \\
+    090 & -ri04Z7vwnc\$\_\$5 & 3.43975 & $8 \times 768$ & $8 \times 74$ & $8 \times 35$ & 词级 \\
+    091 & -s9qJ7ATP7w\$\_\$1 & 4.6438125 & $11 \times 768$ & $11 \times 74$ & $11 \times 35$ & 词级 \\
+    092 & -s9qJ7ATP7w\$\_\$0 & 6.7105625 & $24 \times 768$ & $24 \times 74$ & $24 \times 35$ & 词级 \\
+    093 & -s9qJ7ATP7w\$\_\$5 & 8.397875 & $19 \times 768$ & $19 \times 74$ & $19 \times 35$ & 词级 \\
+    094 & -s9qJ7ATP7w\$\_\$4 & 4.246875 & $9 \times 768$ & $9 \times 74$ & $9 \times 35$ & 词级 \\
+    095 & -s9qJ7ATP7w\$\_\$7 & 6.8385625 & $28 \times 768$ & $28 \times 74$ & $28 \times 35$ & 词级 \\
+    096 & -s9qJ7ATP7w\$\_\$6 & 2.3148125 & $5 \times 768$ & $5 \times 74$ & $5 \times 35$ & 词级 \\
+    097 & -s9qJ7ATP7w\$\_\$8 & 3.18425 & $12 \times 768$ & $12 \times 74$ & $12 \times 35$ & 词级 \\
+    098 & -yRb-Jum7EQ\$\_\$1 & 29.10975 & $49 \times 768$ & $49 \times 74$ & $49 \times 35$ & 词级 \\
+    099 & -yRb-Jum7EQ\$\_\$5 & 13.0445625 & $25 \times 768$ & $25 \times 74$ & $25 \times 35$ & 词级 \\
+    100 & -yRb-Jum7EQ\$\_\$6 & 11.2425625 & $19 \times 768$ & $19 \times 74$ & $19 \times 35$ & 词级 \\
+    
+\end{longtable}
+    
+    \par\vspace{0.5em}
+    \noindent\footnotesize
+    注：特征形状为对齐词数 $\times$ 特征维度；三种模态均按同一词序列组织。素材时长不等于去静音后的有效语音时长或有效人脸观测时长。音频及视觉须结合 audio\_mask、vision\_mask 读取；矩阵形状不代表全量有效。文件格式：每样本一个主路径 NPZ，配套 JSON 记录词、时间区间及原素材路径。来源：Q1\_processed\_results/q1\_full\_run\_summary.json；编号对应同包三位前缀 NPZ。
 
 
 \end{appendices}

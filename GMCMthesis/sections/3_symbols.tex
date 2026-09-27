@@ -1,93 +1,88 @@
 \section{符号说明}
 
-全文共用符号见表~\ref{tab:symbols}。问题一、问题二另行使用的记号分别见表~\ref{tab:q1-symbols}与表~\ref{tab:q2-symbols}。
+下表列出问题一至问题三正文中的主要符号。同一字母在不同问题中的含义以对应公式为准。时间均以原素材起点为零点，单位为秒。
 
-\begin{table}[H]
-\centering
-\caption{全文主要符号}
-\label{tab:symbols}
-\begin{tabular}{c c c}
+\begin{longtable}{@{}>{\centering\arraybackslash}m{5.8cm}>{\raggedright\arraybackslash}m{9.2cm}@{}}
 \toprule
-符号 & 含义 & 单位/取值 \\
+符号 & 含义 \\
 \midrule
-$N$ & 样本数量 & 个 \\
-$T$ & 单样本语音时长（统一时间基准） & s \\
-$K$ & 对齐窗口数（统一序列位置数） & 50 \\
-$\Delta$ & 对齐窗口长度 & s \\
-$h$ & 声学帧步长 & 10 ms \\
-$f_v$ & 视觉采样帧率 & 5 fps \\
-$\mathbf{s}_k$ & 第 $k$ 窗口文本语义特征 & $\mathbb{R}^{768}$ \\
-$\mathbf{a}_k$ & 第 $k$ 窗口语音声学特征 & $\mathbb{R}^{74}$ \\
-$\mathbf{v}_k$ & 第 $k$ 窗口视觉几何特征 & $\mathbb{R}^{35}$ \\
-$\mathbf{m}^{(t)},\mathbf{m}^{(a)},\mathbf{m}^{(v)}$ & 三模态有效掩码 & $\{0,1\}^{K}$ \\
-$r_m$ & 模态 $m$ 的有效位置占比 & $[0,1]$ \\
-$\alpha_m(k)$ & 模态 $m$ 第 $k$ 位置的注意力权重 & $[0,1]$ \\
-$g_m$ & 模态 $m$ 的融合权重（作用程度） & $[0,1]$ \\
-$y_{\mathrm{cls}}$ & 情感极性标签 & $\{0,1,2\}$ \\
-$y_{\mathrm{reg}}$ & 情感强度标签 & $[-3,3]$ \\
-$\Delta p$ & 掩码扰动引起的预测概率变化 & $[0,1]$ \\
-$\mathcal{L}_{\mathrm{cls}},\mathcal{L}_{\mathrm{reg}},\mathcal{L}_{\mathrm{rec}}$ & 分类、回归、重建损失 & --- \\
-$\lambda_1,\lambda_2,\lambda_3,\lambda_4$ & 损失项权重系数 & --- \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-
-
-
-\begin{table}[H]
-    \centering
-    \caption{问题一主要记号}
-    \label{tab:q1-symbols}
-    \begin{tabular}{ll}
-    \toprule
-    符号 & 含义 \\
-    \midrule
-    $w_k$ & 第 $k$ 个原文词 \\
-    $I_k=[s_k,e_k)$ & 第 $k$ 个词的M1时间区间 \\
-    $\tau^A_j$ & 第 $j$ 个声学帧的时间戳 \\
-    $\tau^V_j$ & 第 $j$ 个视频帧的实际解码PTS \\
-    $d_T,d_A,d_V$ & 文本、语音、视觉特征维度，分别为768、74、35 \\
-    $u^m_{jr}$ & 模态 $m$ 的第 $j$ 帧第 $r$ 维有效标志 \\
-    $M^m_k$ & 词 $k$ 的模态级有效掩码 \\
-    $n^m_k$、$n^m_{kr}$ & 词 $k$ 区间内的有效帧数量，及该词该维的有效帧数量 \\
-    $a_k$ & B1是否为词 $k$ 找到匹配锚点 \\
-    $d_k$ & M1与B1在词 $k$ 上的最大端点差 \\
-    \bottomrule
-    \end{tabular}
-\end{table}
-
-\begin{table}[H]
-\centering
-\caption{问题二主要记号}
-\label{tab:q2-symbols}
-\small
-\begin{tabular}{lll}
+\endfirsthead
+\multicolumn{2}{c}{（续表）} \\
 \toprule
-符号 & 含义 & 取值 / 维度 \\
+符号 & 含义 \\
 \midrule
-$Q_t$ & 正文内容掩码 & $\{0,1\}^{50}$ \\
-$O_{m,t}$ & 原始可观测掩码 & $\{0,1\}^{3\times50}$ \\
-$R_{m,t}$ & 人工缺失保留掩码 & $\{0,1\}^{3\times50}$ \\
-$\bar O_{m,t}$ & 最终观测状态 & $Q_tO_{m,t}R_{m,t}$ \\
-$\rho_m$ & 模态 $m$ 的累计缺失率 & $[0,1]$ \\
-$H_{m,t}$ & 投影并加编码后的模态表示 & $B\times3\times50\times64$ \\
-$C_{m,t}$ & 模态内时序上下文表示 & $B\times3\times50\times64$ \\
-$h_m$ & 模态级掩码池化摘要 & $B\times64$ \\
-$w_m$ & 样本级模态门控权重 & $\sum_m w_m=1$ \\
-$h_{fused}$ & 共享融合表示 & $B\times64$ \\
-$h_{\mathrm{task}}$ & 共享任务层输出 & $B\times64$ \\
-$r,\ \alpha$ & LoRA 秩与缩放；作用于 BERT 的 Q、V & 8 / 16 \\
-$w_k$ & 第 $k$ 类的交叉熵权重 & $(1.0379,1.1723,0.7898)$ \\
-$n_k$ & 第 $k$ 类的训练集样本数 & $(967,758,1670)$ \\
-$q_k$ & 由回归头导出的三类软目标 & $\sum_k q_k=1$ \\
-$b_1,b_2$ & 一致性项的强度门限 & $-1/6$，$1/12$ \\
-$\tau$ & 一致性项温度 & 0.10 \\
-$\lambda_r,\lambda_c$ & 回归损失权重 / 一致性权重 & 1.0 / 0.15 \\
-$\hat y$ & 情感强度预测 & $[-3,3]$ \\
-$Q(D)$ & 归一化综合分数 & $[0,1]$ \\
-Acc / F1 / MAE / $r$ & 准确率 / Macro-F1 / 平均绝对误差 / 皮尔逊相关 & $[0,1]$ / $[0,1]$ / $[0,6]$ / $[-1,1]$ \\
+\endhead
 \bottomrule
-\end{tabular}
-\end{table}
-    
+\endfoot
+\bottomrule
+\endlastfoot
+\multicolumn{2}{@{}l@{}}{\textbf{问题一\quad 词级三模态特征与时间对齐}} \\
+\addlinespace[0.25em]
+$W=(w_1,\ldots,w_N)$ & 原转写词序列，$N$ 为词数 \\
+$A$, $V$, $D$ & 音轨、视频与素材时长 \\
+$W^{(q)}$, $A^{(q)}$, $V^{(q)}$, $D_q$, $N_q$ & 第 $q$ 条样本的词序列、音轨、视频、时长与词数 \\
+$I_k=[s_k,e_k)$ & 第 $k$ 个词的主时间区间；带样本编号时记为 $I^{(q)}_k=[s^{(q)}_k,e^{(q)}_k)$ \\
+$m\in\{T,A,V\}$ & 文本、语音、视觉模态 \\
+$x_k^m$, $\mathbf{h}^m_k$ & 第 $k$ 个词的模态特征向量 \\
+$d_T$, $d_A$, $d_V$ & 文本、语音、视觉特征维数，分别为 $768$、$74$、$35$ \\
+$x_j^m$, $\tau_j^m$ & 模态 $m$ 第 $j$ 帧的特征与时间戳 \\
+$S_k$, $\mathbf{h}_i$ & 原词 $w_k$ 的子词位置集合，及子词末层隐藏表示 \\
+$\tau_j^A$ & 声学帧时间戳，$\tau_j^A=0.005+0.01j$ \\
+$\mathbf{h}^V_j$ & 第 $j$ 个视觉帧的 $35$ 维动作单元向量；下标 $r$、$c$ 分别表示强度与出现标志 \\
+$L$, $P_t(c\mid A)$ & 字符后验序列长度，及第 $t$ 步上字符 $c$ 的后验 \\
+$C(W)$, $\pi$, $B$ & 规范化转写的字符目标、CTC 路径，以及合并重复并移除空白的折叠算子 \\
+$\pi^{*}$ & 满足转写约束的最高分路径 \\
+$a_k$, $d_k$ & 第 $k$ 词是否存在 B1 匹配锚点，以及 M1 与 B1 的端点差 \\
+$s_k^{\mathrm{M1}}$, $e_k^{\mathrm{M1}}$ & M1 给出的第 $k$ 词起止时间 \\
+$s_k^{\mathrm{B1}}$, $e_k^{\mathrm{B1}}$ & B1 给出的第 $k$ 词起止时间 \\
+$J_k^m$ & 落入第 $k$ 词区间的模态 $m$ 帧索引集合 \\
+$u_{jr}^m$, $n_{kr}^m$ & 第 $j$ 帧第 $r$ 维是否有效，及词 $k$ 该维的有效帧数 \\
+$x_{kr}^m$, $\mathbf{h}^m_{kr}$ & 词 $k$ 第 $r$ 维在有效帧上的等权均值 \\
+$\bar{c}_{kr}$, $n^V_k$ & 出现标志在词内的出现比例，及该词的有效视觉帧数 \\
+\addlinespace[0.6em]
+\multicolumn{2}{@{}l@{}}{\textbf{问题二\quad 情感极性与强度预测}} \\*
+\addlinespace[0.25em]
+$B$, $A$, $V$ & 已对齐的文本、语音、视觉序列；结构表中的 $B$ 另表示批量大小 \\
+$t$ & 时间位置，$t=1,\ldots,50$ \\
+$Q_t$ & 第 $t$ 位是否为正文；填充位为 $0$ \\
+$O_{m,t}$ & 模态 $m$ 在第 $t$ 位是否原始可观测 \\
+$R_{m,t}$ & 人工缺失后该位置是否仍保留 \\
+$\bar{O}_{m,t}$ & 当前位置是否可供模型使用，$\bar{O}_{m,t}=Q_t O_{m,t} R_{m,t}$ \\
+$d$ & 隐藏维，取 $64$ \\
+$W_0$, $A$, $B$, $r$, $\alpha$ & LoRA 的冻结权重、低秩因子、秩与缩放；$r=8$，$\alpha=16$ \\
+$B^{\mathrm{miss}}$, $A^{\mathrm{miss}}$, $V^{\mathrm{miss}}$ & 施加缺失后的文本、语音、视觉输入 \\
+$H_T$, $H_A$, $H_V$ & 三路投影后的隐藏序列 \\
+$W_T$, $W_A$, $W_V$ & 文本、语音、视觉的线性投影 \\
+$e_t^{\mathrm{pos}}$, $e_m^{\mathrm{mod}}$, $e^{\mathrm{avail}}$ & 位置编码、模态编码与可观测状态编码 \\
+$E_m$, $C_m$ & 模态 $m$ 的时序编码器及其输出 \\
+$h_m$ & 模态 $m$ 在正文位置上的掩码均值池化 \\
+$w_m$, $\alpha_m$ & 样本级门控权重，三者之和为 $1$ \\
+$h_{\mathrm{fused}}$, $h_{\mathrm{task}}$ & 门控融合表示与共享任务层表示 \\
+$\boldsymbol{z}_{\mathrm{cls}}$, $\hat{\boldsymbol{p}}$ & 三分类 logits 与类别概率 \\
+$\hat{y}$ & 情感强度预测，取值于 $[-3,3]$ \\
+$\mathcal{L}_{\mathrm{cls}}$, $\mathcal{L}_{\mathrm{reg}}$, $\mathcal{L}_{\mathrm{cons}}$ & 类加权交叉熵、强度回归损失与分类—回归一致性损失 \\
+$\mathcal{L}$, $\lambda_r$, $\lambda_c$ & 总损失，以及回归项、一致性项的权重；消融中一致性系数亦记为 $\lambda_{\mathrm{con}}$ \\
+$n_k$, $w_k$ & 第 $k$ 类的训练样本数与类权重 \\
+$y_k$, $\hat{p}_k$ & 第 $k$ 类的真值指示与预测概率 \\
+$\boldsymbol{q}$, $g_1$, $g_2$ & 由强度映射的软类别分布及其两个 Sigmoid 分量 \\
+$b_1$, $b_2$, $\tau$ & 软目标的两个门限与温度 \\
+$K$ & 训练时连续缺失的区间数 \\
+$Q_{\mathrm{select}}$ & 用于锁定检查点的验证综合分 \\
+$Q_{\mathrm{clean}}$, $\overline{Q}_{\mathrm{masked}}$ & 完整输入综合分，以及固定缺失条件下综合分的均值 \\
+$r$, $R^{2}$ & 强度预测与真值的皮尔逊相关系数及回归决定系数 \\
+\addlinespace[0.6em]
+\multicolumn{2}{@{}l@{}}{\textbf{问题三\quad 分层遮蔽与素材追溯}} \\*
+\addlinespace[0.25em]
+$X$, $M=\{T,A,V\}$ & 样本的三模态输入与模态集合 \\
+$p(X)$, $s(X)$, $c$ & 类别概率向量、连续情感得分与原预测类别 \\
+$X^{(-m)}$ & 遮蔽模态 $m$ 后的输入 \\
+$D(m)$, $\Delta L_{1}(m)$ & 整模态遮蔽响应，取值于 $[0,1]$ \\
+$C$, $M_{\mathrm{obs}}$ & 类别数（$C=3$）与有观测的模态集合 \\
+$m^{*}$ & 主要参考模态，$m^{*}=\argmax_{m\in M_{\mathrm{obs}}}D(m)$ \\
+$\Delta p(m)$, $F(m)$ & 原预测类别概率的下降量，以及类别是否翻转 \\
+$W_j$ & 起点为 $j$、长度为 $5$ 的滑动窗口 \\
+$X^{(-m,W_j)}$, $D(m,W_j)$ & 仅遮蔽该窗口后的输入，及其窗口响应 \\
+$W_{m}^{*}$ & 模态 $m$ 的最高影响窗口 \\
+$J(W)$, $I(W)$ & 窗口对应的有效自然词集合，及其时间包络 \\
+$\mathcal{F}(W)$, $\mathrm{PTS}_r$ & 落在时间包络内的视频帧集合，及第 $r$ 帧的实际呈现时间戳 \\
+\end{longtable}

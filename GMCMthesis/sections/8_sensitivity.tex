@@ -1,125 +1,119 @@
+% 需使用支持中文的 LaTeX 编译方式（如 XeLaTeX + ctex）
+
 \section{敏感性分析}
 
-本章对模型中"取值由人工设定且可能影响结论"的关键参数进行扰动测试，检验模型的稳健性并论证各参数取值的合理性。扰动对象、基准值与范围如表~\ref{tab:sen_scope} 所示，扰动范围覆盖基准值上下各一倍量级内的典型取值。全部实验在同一验证集与相同随机种子上进行，除扰动参数外其余配置与正式实验完全一致。
+敏感性分析检验模型结论对训练参数、缺失条件和解释尺度的依赖。本文以 MTP-P-RMF V3.1 为主模型，依次考察一致性约束系数与温度、验证时的缺失率和缺失机制，以及附件4解释实验的滑动窗口长度。训练参数实验需要重新训练模型；缺失条件与滑窗实验均冻结已选模型，只改变评价时的输入或解释参数。三类实验的评价对象不同，结果分别报告。
+
+\subsection{实验设计与评价口径}
+
+问题2使用附件2对齐数据，其中训练集3395条、验证集728条。主模型采用种子1111训练，在固定五成员验证掩码库上选取最佳权重；参数敏感性实验沿用相同的数据划分、训练预算、早停规则和掩码库。令 $\mathrm{Acc}$、$\mathrm{Macro\text{-}F1}$、$\mathrm{MAE}$ 和 $r$ 分别表示准确率、宏平均 F1、情感强度平均绝对误差和皮尔逊相关系数。对评价条件 $D$，综合评价量与检查点选择指标定义为
+\begin{equation}
+Q(D)=\frac{1}{4}\left[
+\mathrm{Acc}+\mathrm{Macro\text{-}F1}
++\left(1-\frac{\mathrm{MAE}}{6}\right)
++\frac{r+1}{2}
+\right],
+\label{eq:sens-q}
+\end{equation}
+\begin{equation}
+Q_{\mathrm{select}}
+=\frac{1}{2}Q_{\mathrm{clean}}
++\frac{1}{2}\overline{Q}_{\mathrm{masked}},
+\label{eq:sens-qselect}
+\end{equation}
+其中 $Q_{\mathrm{clean}}$ 为完整输入上的 $Q(D)$，$\overline{Q}_{\mathrm{masked}}$ 为固定缺失掩码库上 $Q(D)$ 的均值。
+
+缺失机制敏感性使用冻结的 V3.1 权重，在同一728条验证样本上评价24种预设场景，掩码采样种子为7171。它与训练选点所用的五成员掩码库是不同实验，故受控场景中的 $Q(D)$ 不与 $Q_{\mathrm{select}}$ 混记。缺失率曲线固定三模态同步、单区间遮蔽；其他场景在标称缺失率 $30\%$ 下改变模态组合、位置、区间数或同步性。附件4的滑窗敏感性仅涉及20条解释样本，不计算有监督预测指标。基准与扰动范围见表~\ref{tab:sens-protocol}。
 
 \begin{table}[H]
 \centering
-\caption{敏感性分析扰动对象与范围}
-\label{tab:sen_scope}
-\begin{tabular}{c|c|c|c}
+\caption{敏感性实验的基准设置与扰动范围}
+\label{tab:sens-protocol}
+\small
+\begin{tabularx}{\linewidth}{@{}
+>{\raggedright\arraybackslash}p{3.3cm}
+>{\centering\arraybackslash}p{1.5cm}
+>{\centering\arraybackslash}p{3.4cm}
+>{\raggedright\arraybackslash}X
+@{}}
 \toprule
-扰动对象 & 基准值 & 扰动范围 & 所属问题 \\
+扰动对象 & 基准值 & 实测扰动范围 & 评价对象与控制条件 \\
 \midrule
-回归损失权重 $\lambda_2$ & 0.5 & $\{0.25, 0.75\}$ & 问题二/三 \\
-重建损失权重 $\lambda_3$ & 0.3 & $\{0.1, 0.6\}$ & 问题二/三 \\
-注意力熵正则权重 $\lambda_4$ & 0.02 & $\{0, 0.01, 0.05\}$ & 问题三 \\
-时序编码隐藏维 $H$ & 64 & $\{32, 128\}$ & 问题二/三 \\
-训练缺失注入策略 & 随机注入 $[0.1,0.9]$ & 不注入 / 注入 $[0.1,0.5]$ & 问题二 \\
-扰动验证窗长 & 10 & $\{5, 20\}$ & 问题三 \\
+一致性损失系数 $\lambda_{\mathrm{con}}$ & $0.15$ & $\{0.05,0.10,0.15\}$ & 问题2：每个取值重新训练；固定 $\tau=0.10$、V3.1 结构与验证掩码库 \\
+一致性温度 $\tau$ & $0.10$ & $\{0.05,0.10,0.20\}$ & 问题2：每个取值重新训练；固定 $\lambda_{\mathrm{con}}=0.15$，其余条件不变 \\
+验证时标称缺失率 & $0\%$ & \makecell{$0\%$—$70\%$\\间隔 $10$ 个百分点} & 问题2：冻结 V3.1；三模态同步且单区间 \\
+滑动窗口长度 $L$ & $5$ & $\{3,5,7\}$ & 问题3：冻结 V3.1；附件4共20条样本，步长1，评价遮蔽响应 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{一致性约束参数敏感性（问题2）}
+
+在 MTP-P-RMF V3.1 的网络结构、类别权重、数据划分和训练协议保持一致的条件下，以一致性损失系数 $\lambda_{\mathrm{con}}=0.15$、软类别分布温度 $\tau=0.10$ 为基准，开展两组单因素扫描：固定 $\tau=0.10$ 时取 $\lambda_{\mathrm{con}}\in\{0.05,0.10,0.15\}$；固定 $\lambda_{\mathrm{con}}=0.15$ 时取 $\tau\in\{0.05,0.10,0.20\}$。每种配置均以种子1111重新训练，并使用同一728条验证集和固定五成员缺失掩码库评价。选择指标为式~\eqref{eq:sens-qselect}。表~\ref{tab:sens-con} 中的 $\mathrm{Acc}$、$\mathrm{MAE}$、$r$、中性类 F1 及分类—回归冲突率均为干净验证集上的统计量。
+
+\begin{table}[H]
+\centering
+\caption{一致性约束参数的单因素敏感性结果}
+\label{tab:sens-con}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cccccccc}
+\toprule
+扫描参数 & 参数值 & $Q_{\mathrm{select}}$ & $\mathrm{Acc}$ & $\mathrm{MAE}\downarrow$ & $r\uparrow$ & 中性类 $\mathrm{F1}\uparrow$ & 冲突率$\downarrow$ \\
+\midrule
+$\lambda_{\mathrm{con}}$ & $0.05$ & $0.7431$ & $\mathbf{0.6497}$ & $0.5786$ & $0.6976$ & $0.4121$ & $0.1538$ \\
+$\lambda_{\mathrm{con}}$ & $0.10$ & $0.7425$ & $0.6484$ & $0.5864$ & $0.6959$ & $0.4024$ & $\mathbf{0.1319}$ \\
+$\lambda_{\mathrm{con}}$ & $0.15$（基准） & $\mathbf{0.7434}$ & $0.6456$ & $\mathbf{0.5693}$ & $\mathbf{0.7026}$ & $\mathbf{0.4330}$ & $0.1552$ \\
+$\tau$ & $0.05$ & $0.7426$ & $0.6442$ & $\mathbf{0.5668}$ & $\mathbf{0.7036}$ & $0.4298$ & $0.1442$ \\
+$\tau$ & $0.10$（基准） & $\mathbf{0.7434}$ & $\mathbf{0.6456}$ & $0.5693$ & $0.7026$ & $\mathbf{0.4330}$ & $0.1552$ \\
+$\tau$ & $0.20$ & $0.7403$ & $\mathbf{0.6456}$ & $0.5858$ & $0.6963$ & $0.3913$ & $\mathbf{0.1154}$ \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}
+\footnotesize 注：加粗值表示其所在单因素扫描组内的较优值，不能跨扫描组解释为联合最优。准确率、$r$ 与中性类 F1 以较大者为优，$\mathrm{MAE}$ 与冲突率以较小者为优。
+\end{flushleft}
+\end{table}
+
+在所测试的三个 $\lambda_{\mathrm{con}}$ 取值下，$Q_{\mathrm{select}}$ 位于 $0.7425$—$0.7434$，极差为 $0.0009$；在三个 $\tau$ 取值下，该指标位于 $0.7403$—$0.7434$，极差为 $0.0031$。基准配置 $(\lambda_{\mathrm{con}},\tau)=(0.15,0.10)$ 在两组扫描中均取得最高 $Q_{\mathrm{select}}$，但各单项指标并不同时最优。例如，$\tau=0.05$ 的 $\mathrm{MAE}$ 比基准低 $0.0025$、$r$ 高约 $0.0010$；$\tau=0.20$ 的冲突率比基准低 $3.98$ 个百分点，同时中性类 F1 低 $4.17$ 个百分点，$\mathrm{MAE}$ 高 $0.0165$。$\lambda_{\mathrm{con}}=0.10$ 也取得最低冲突率，但其中性类 F1 和 $\mathrm{MAE}$ 在系数扫描的三个取值中最差。
+
+这说明，在当前验证协议下，较低的分类—回归冲突率并不保证更好的分类和回归性能。两组扫描只改变一个参数，不能解释为完整的 $3\times 3$ 二维网格；由于仅采用一个训练种子和有限取值，这些差异用于说明基准设定在已测范围内的表现，不用于推断连续参数空间的全局最优值或统计显著性。
+
+\subsection{滑动窗口长度敏感性（问题3）}
+
+问题3的关键片段定位以长度 $L=5$ 的滑动窗口为默认口径。为检验解释结论对该尺度的依赖，在冻结的 V3.1 模型及附件4的20条样本上，将窗口长度改为 $L\in\{3,5,7\}$，步长均为1。每次只遮蔽一个模态中原本可观测的连续内容位置：文本替换为 \texttt{[UNK]}，音频或视觉特征置零，并同步更新相应的观测掩码。只保留窗口内全部 $L$ 个位置均属于有效内容且原本可观测的窗口。令 $p$ 和 $p^{(-w)}$ 分别为基准输入和遮蔽窗口 $w$ 后的三分类概率，窗口响应定义为
+\begin{equation}
+\Delta L_{1}(w)
+=\frac{1}{2}\sum_{c\in\{-,0,+\}}
+\left|p_c-p_c^{(-w)}\right|.
+\label{eq:sens-window}
+\end{equation}
+极性翻转表示遮蔽前后概率最大类别发生变化。该实验衡量模型预测对局部遮蔽的响应，不涉及附件4样本的真实标签或分类准确率。结果见表~\ref{tab:sens-window}。
+
+\begin{table}[H]
+\centering
+\caption{滑动窗口长度变化下的模型响应}
+\label{tab:sens-window}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{cccccccc}
+\toprule
+\makecell{窗口\\$L$} & \makecell{有效\\窗口总数} & \makecell{文本/音频/\\视觉窗口数} & \makecell{文本翻转数\\（占文本窗口）} & \makecell{音频/视觉\\翻转数} & \makecell{文本平均\\$\Delta L_{1}$} & \makecell{音频平均\\$\Delta L_{1}$} & \makecell{视觉平均\\$\Delta L_{1}$} \\
+\midrule
+$3$ & $1544$ & $524/524/496$ & $22$（$4.20\%$） & $0/0$ & $0.0561$ & $0.0013$ & $0.0026$ \\
+$5$（基准） & $1426$ & $484/484/458$ & $37$（$7.64\%$） & $0/0$ & $0.0809$ & $0.0020$ & $0.0043$ \\
+$7$ & $1308$ & $444/444/420$ & $45$（$10.14\%$） & $0/0$ & $0.1018$ & $0.0028$ & $0.0060$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{损失权重敏感性}
+在三个窗口尺度下，文本的平均概率分布变化均明显高于音频和视觉，且只有文本窗口出现极性翻转。这支持“在附件4的局部遮蔽实验中，文本是主要决策敏感模态”的结论在 $L\in\{3,5,7\}$ 之间保持一致。随着窗口变长，文本平均 $\Delta L_{1}$ 从 $0.0561$ 增至 $0.1018$，翻转比例从 $4.20\%$ 增至 $10.14\%$；同时有效文本窗口数从 $524$ 降至 $444$。由于每次遮蔽的内容量和可用窗口集合均随 $L$ 变化，跨尺度的响应与翻转比例反映扰动强度变化，不能据此判定某个窗口长度在预测性能上更优。
 
-分别固定其余权重，将 $\lambda_2$ 扰动至 0.25/0.75、$\lambda_3$ 扰动至 0.1/0.6，重训后观测验证集指标变化（表~\ref{tab:sen_loss}）。\todo{按实测补全结论}：\todo{指标变化幅度及结论——若各权重在扰动范围内指标变化有限（如 Acc 波动 $<\pm$\%），说明损失权重不敏感，基准取值合理；若某方向显著变差，说明该权重接近临界点，给出解释（如 $\lambda_3$ 过大时重建任务挤压主任务梯度）}。
+片段定位也有个案支持：11号样本在 $L=3,5,7$ 时，响应最大的文本窗口分别覆盖内容位置4—6、2—6和2—8，均落在相邻的2—8区域。但该例仅说明所示样本的定位没有明显漂移，不代表全部样本均具有相同稳定性。窗口之间高度重叠，且实验只包含20条附件4样本；因此，这些窗口级统计属于固定样本上的描述性敏感性分析，不能外推为总体因果贡献。
 
-\begin{table}[H]
-\centering
-\caption{损失权重扰动下的验证集性能（缺失 50\% 条件，问题二模型）}
-\label{tab:sen_loss}
-\begin{tabular}{c|cccc}
-\toprule
-配置 & Acc & F1 & MAE & $r$ \\
-\midrule
-$\lambda_2=0.25$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-$\lambda_2=0.5$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-$\lambda_2=0.75$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-$\lambda_3=0.1$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-$\lambda_3=0.3$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-$\lambda_3=0.6$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{注意力熵正则权重敏感性}
-
-将问题三模型的 $\lambda_4$ 分别取 $0$（无熵正则）、0.01、0.02（基准）、0.05，同时观测预测精度与解释质量（注意力-扰动 Spearman 一致性）的变化（表~\ref{tab:sen_ent}）。\todo{按实测补全结论}：\todo{熵正则对预测精度的影响幅度；一致性指标随 $\lambda_4$ 的变化趋势（预期：适度正则提升一致性，过大则注意力过度集中损害精度），据此论证 0.02 取值的合理性}。
-
-\begin{table}[H]
-\centering
-\caption{熵正则权重 $\lambda_4$ 扰动下的性能与解释质量（问题三模型）}
-\label{tab:sen_ent}
-\begin{tabular}{c|cccc|c}
-\toprule
-$\lambda_4$ & Acc & F1 & MAE & $r$ & 平均一致性 $\bar{\rho}$ \\
-\midrule
-0 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-0.01 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-0.02（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-0.05 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{时序编码隐藏维敏感性}
-
-将双向 GRU 隐藏维 $H$ 扰动至 32 与 128（表~\ref{tab:sen_hid}）。\todo{按实测补全结论}：\todo{$H=64$ 在参数量与精度间的均衡性；$H=32$ 容量不足与 $H=128$ 边际收益递减的表现}。
-
-\begin{table}[H]
-\centering
-\caption{隐藏维 $H$ 扰动下的验证集性能（问题二模型，缺失 50\% 条件）}
-\label{tab:sen_hid}
-\begin{tabular}{c|cccc}
-\toprule
-$H$ & Acc & F1 & MAE & $r$ \\
-\midrule
-32 & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-64（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-128 & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{训练缺失注入策略敏感性}
-
-对比三种训练策略：不注入缺失（仅在完整数据上训练）、注入 $[0.1,0.5]$ 低缺失率、注入 $[0.1,0.9]$（基准），在完整与缺失 50\% 两条件下评测（表~\ref{tab:sen_inject}）。该扰动同时检验了训练方案的核心假设——"训练期缺失模拟是否真能提升缺失场景性能"。\todo{按实测补全结论}：\todo{预期不注入策略在缺失条件下明显退化而完整条件下略优，说明缺失注入是缺失鲁棒性的关键来源；两种注入范围的对比说明大范围注入的必要性}。
-
-\begin{table}[H]
-\centering
-\caption{训练缺失注入策略扰动下的性能（问题二模型）}
-\label{tab:sen_inject}
-\begin{tabular}{c|cccc|cccc}
-\toprule
-\multirow{2}{*}{注入策略} & \multicolumn{4}{c|}{完整条件} & \multicolumn{4}{c}{缺失 50\% 条件} \\
- & Acc & F1 & MAE & $r$ & Acc & F1 & MAE & $r$ \\
-\midrule
-不注入 & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-注入 $[0.1,0.5]$ & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-注入 $[0.1,0.9]$（基准） & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} & \todo{x} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{扰动验证超参数敏感性}
-
-将滑动掩码窗长扰动至 5 与 20（步长保持窗长一半），考察关键证据定位的稳定性：以 top-5 关键窗口与基准的重叠率（Jaccard 系数）与注意力-扰动一致性为稳定性指标（表~\ref{tab:sen_win}）。\todo{按实测补全结论}：\todo{窗长对关键证据定位的影响（预期：窗长 10 在时间分辨率与统计稳定性间均衡，窗长过小噪声大、过大定位过粗）}。
-
-\begin{table}[H]
-\centering
-\caption{扰动验证窗长扰动下的解释稳定性（问题三模型，验证集均值）}
-\label{tab:sen_win}
-\begin{tabular}{c|cc}
-\toprule
-窗长 & top-5 重叠率（与基准） & 平均一致性 $\bar{\rho}$ \\
-\midrule
-5 & \todo{x} & \todo{x} \\
-10（基准） & 1.000 & \todo{x} \\
-20 & \todo{x} & \todo{x} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{敏感性分析小结}
-
-\todo{综合各表实测结果写小结}：\todo{汇总各参数扰动的最大指标波动，指明模型结论对哪些参数最敏感、基准取值是否落在稳健区间；如某参数扰动引起显著退化，说明其失效边界并给出规避建议。整体结论方向：在所选扰动范围内模型性能波动有限，方法结论稳健}。
+除模态排序外，片段集中度的数值本身对窗口长度更敏感。设 $\Delta L_{1,i}(T)$ 为样本 $i$ 遮蔽全部可观测文本后的响应，集中度定义为
+\begin{equation}
+C_i(L)
+=\frac{\max_{w}\Delta L_{1,i}(T,w,L)}{\Delta L_{1,i}(T)}.
+\label{eq:sens-conc}
+\end{equation}
+在同一20条样本上，$L=3,5,7$ 时 $C_i(L)$ 的中位数分别为 $0.422$、$0.595$ 和 $0.706$；以 $C_i(L)\ge 1$ 为阈值的样本数分别为 $4$、$4$ 和 $8$。例如16号样本的 $C_i(L)$ 从 $0.005$、$0.010$ 升至 $1.228$，说明基于单一固定阈值的“集中/分散”标签可能随 $L$ 改变。因此，正文若报告某个样本的集中度，应同时报告所用窗口长度；本文默认的 $L=5$ 是解释尺度，并非经这些实验证明的全局最优窗口。

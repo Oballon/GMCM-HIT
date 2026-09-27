@@ -2,7 +2,7 @@
 
 \subsection{问题分析}
 
-附件1提供原始视频及 \texttt{label-100.xlsx} 中的对应转写。问题一需要从同一视频中提取文本、语音和视觉三种模态的情感相关信息，并建立三者之间可检查的时间对应关系。三种模态的原始组织形式不同：文本由离散词语组成，音频由连续波形组成，视频由按时间排列的图像帧组成。仅将三种特征序列调整为相同长度，并不能证明同一位置对应同一段内容\cite{baltrusaitis2019multimodal}。
+附件1提供原始视频及 \texttt{label-100.xlsx} 中的对应转写。问题一需要从同一视频中提取文本、语音和视觉三种模态的情感相关信息，并建立三者之间可检查的时间对应关系。三种模态的原始组织形式不同：文本由离散词语组成，音频由连续波形组成，视频由按时间排列的图像帧组成。仅将三种特征序列调整为相同长度，不能证明同一位置对应同一段内容\cite{baltrusaitis2019multimodal}。
 
 本方案以转写词为共同索引，与CMU-MOSEI按词组织多模态序列的方式一致\cite{zadeh2018cmumosei}。处理顺序与图~\ref{fig:q1-pipeline} 一致：先按样本ID核验素材并统一时间原点；再并行完成文本、语音、视觉三路提取；随后用原转写与原始音轨做词级时间定位；最后按同一词区间聚合，得到完整词级三模态时序表示，并保存时间映射、有效掩码、质量诊断和聚合前帧级特征。文本表示直接对应原词，音频和视觉通过同一时间区间与原词关联。由此，将“描述该位置的内容”与“确定该位置在原视频中的时间”分开保存。
 
@@ -31,7 +31,7 @@ I^{(q)}_k=[s^{(q)}_k,e^{(q)}_k),\quad
 \end{equation}
 省略样本编号时写作 $I_k=[s_k,e_k)$，$s_k,e_k$ 的单位均为秒。$m\in\{T,A,V\}$ 表示文本、语音和视觉模态。词级特征向量记为 $x_k^m$ 或 $\mathbf h^{m}_k$，维数为 $d_T=768$，$d_A=74$，$d_V=35$。音频或视觉第 $j$ 帧的特征和时间戳分别记为 $x_j^m$ 与 $\tau_j^m$。帧时间戳用于确定归属，词索引本身不表示等间隔时间。
 
-输入整理时按样本ID匹配视频与转写，保留原文、词序号及字符跨度。对齐所需的大小写、标点或数字规范化单独处理，并保存规范化字符到原词的映射。原始转写不由识别文本覆盖。音轨转换为 $16\,\mathrm{kHz}$ 单声道波形，记录解码和重采样参数；视频帧保留原素材内实际解码时间戳。音频波形、视频PTS和对齐时间均映射到同一素材时间原点。音视频首时间戳一致不等于内容同步。
+输入整理时按样本ID匹配视频与转写，保留原文、词序号及字符跨度。对齐所需的大小写、标点或数字规范化单独处理，并保存规范化字符到原词的映射。原始转写不由识别文本覆盖。音轨转换为 $16\,\mathrm{kHz}$ 单声道波形，记录解码和重采样参数；视频帧保留原素材内实际解码时间戳。音频波形、视频PTS和对齐时间均映射到同一素材时间原点。
 
 
 \subsection{三模态并行特征提取}
@@ -56,11 +56,12 @@ x_k^T=\mathbf h^T_k=\frac{1}{|S_k|}\sum_{i\in S_k}h_i.
 
 音频分支承担两个不同任务：一是确定词的发音位置，二是提取该时段的声学描述。前者在下一节由预训练声学模型完成，后者使用 \texttt{COVAREP}\cite{degottex2014covarep}。两者共享原始音轨及其时间原点，但不共享输入特征格式。定位模型的输入是 $16\,\mathrm{kHz}$ 波形，不是 COVAREP 的74维向量。
 
-视频音轨转换为 $16\,\mathrm{kHz}$ 单声道波形。本方案将 \texttt{COVAREP} 的74项声学量组织为带时间戳的帧级向量，其列组成与CMU-MOSEI的语音计算序列相同\cite{zadeh2018cmumosei}。所选官方提取脚本中的列组成如下；这是目标输出定义，实际可用性仍须通过运行检查。字段定义及提取过程以所固定版本的 \texttt{COVAREP} 官方源码为准。
+视频音轨转换为 $16\,\mathrm{kHz}$ 单声道波形。本方案将 \texttt{COVAREP} 的74项声学量组织为带时间戳的帧级向量，其列组成与CMU-MOSEI的语音计算序列相同\cite{zadeh2018cmumosei}。所选官方提取脚本中的列组成见表~\ref{tab:q1-covarep}。这是目标输出定义，实际可用性仍须通过运行检查。字段定义及提取过程以所固定版本的 \texttt{COVAREP} 官方源码为准。
 
 \begin{table}[H]
 \centering
 \caption{\texttt{COVAREP} 74维声学量的目标列组成}
+\label{tab:q1-covarep}
 \begin{tabular}{p{3.6cm} c p{8.0cm}}
 \toprule
 组成 & 维数 & 列定义 \\
@@ -95,9 +96,9 @@ x_k^T=\mathbf h^T_k=\frac{1}{|S_k|}\sum_{i\in S_k}h_i.
 \end{equation}
 其中 $r$ 表示强度量，$c$ 表示出现标志。17项强度对应 AU01、02、04、05、06、07、09、10、12、14、15、17、20、23、25、26、45；18项出现标志在上述编号基础上另含 AU28。
 
-检测程序的 \texttt{success}、跟踪标志、帧号、CSV时间戳、实际视频解码PTS及原视频帧引用单独保存，不计入35维。只有 \texttt{success=1} 且35维数值均有限的帧才进入有效视觉帧集合。仅对有效目标人脸帧进行词级聚合。无人脸、跟踪失败或目标归属不明的帧保留缺失标记，不用整帧外观特征替代AU。
+检测程序的 \texttt{success}、跟踪标志、帧号、CSV时间戳、实际视频解码PTS及原视频帧引用单独保存，不计入35维。只有 \texttt{success=1} 且35维数值均有限的帧才进入有效视觉帧集合。仅对有效目标人脸帧进行词级聚合。
 
-动作单元描述面部局部动作\cite{ekman1978facs}，不直接构成情绪类别、情绪原因，也不等价于“正向”或“负向”。图表中展示 AU 的变化和有效性，不对单个 AU 作未经验证的情绪命名。
+动作单元描述面部局部动作\cite{ekman1978facs}，不直接构成情绪类别、情绪原因，也不等价于“正向”或“负向”。图~\ref{fig:q1-alignment-026}与图~\ref{fig:q1-representative-alignment}展示 AU 的变化和有效性，不对单个 AU 作未经验证的情绪命名。
 
 OpenFace输出中的帧序号与实际视频解码顺序进行交叉核验。当OpenFace帧数和解码帧数一致、帧号为连续的一基序列时，视觉帧时间使用对应解码PTS，而不是用“帧号除以名义帧率”推算，以处理视频容器中名义帧率与实际时间戳的差异。视频读取工具输出的帧序号或相对时间还需与实际解码PTS交叉核验，不假定“第 $j$ 帧除以帧率”在所有素材中成立。全量结果中，100/100条样本满足 OpenFace 帧数与视频解码帧数一致、帧号连续且从1开始、实际PTS严格递增。CSV名义时间与解码PTS的最大绝对差在样本级统计中最高为0.100333 s，均值为0.042162 s；词内聚合使用解码PTS。人工音画核验与工具时间轴核验共同用于排查固定偏移或累积漂移。
 
@@ -107,7 +108,7 @@ OpenFace输出中的帧序号与实际视频解码顺序进行交叉核验。当
 
 \subsubsection{M1：CTC强制对齐与词区间}
 
-时间定位分支采用冻结的 \texttt{wav2vec2-base-960h}模型\cite{baevski2020wav2vec}，将 $16\,\mathrm{kHz}$ 单声道波形映射为长度为 $L$ 的字符后验序列 $P_t(c\mid A)$，$t=1,\ldots,L$。该预训练模型的输入是波形，而不是 COVAREP 74维声学向量，模型说明以官方模型卡为准。本方案不在附件1上重新训练或微调CTC声学模型。
+时间定位分支采用冻结的 \texttt{wav2vec2-base-960h}模型\cite{baevski2020wav2vec}，将 $16\,\mathrm{kHz}$ 单声道波形映射为长度为 $L$ 的字符后验序列 $P_t(c\mid A)$，$t=1,\ldots,L$。该预训练模型的输入是波形，而不是 COVAREP 74维声学向量，模型说明以官方模型卡为准。
 
 令 $C(W)$ 为规范化转写对应的字符目标，路径为 $\pi=(\pi_1,\ldots,\pi_L)$，$B$ 为合并重复字符并移除空白符的CTC折叠算子\cite{graves2006ctc}。M1采用满足给定转写约束的最高分路径：
 \begin{equation}
@@ -155,7 +156,7 @@ x_{kr}^m=\mathbf h^m_{kr}=\frac{\sum_{j\in J_k^m}u_{jr}^m x_{jr}^m}{n_{kr}^m}.
 \bar c_{kr}=\frac{1}{n^V_k}\sum_{j\in J^V_k}c_{jr},\quad n^V_k>0.
 \label{eq:q1-presence}
 \end{equation}
-后者取值可介于0与1之间，不再是单帧的二元检测结果。词内平均提供紧凑的词级描述，但会平滑词内短暂变化，不能替代帧级动态模型，也不声称无损保留动态表情。因此同时保存聚合前的原始帧特征及其引用。
+后者取值可介于0与1之间，不再是单帧的二元检测结果。词内平均提供紧凑的词级描述，但会平滑词内短暂变化，不能替代帧级动态模型。因此同时保存聚合前的原始帧特征及其引用。
 
 \subsection{方案可复现性说明}
 
@@ -182,20 +183,11 @@ x_{kr}^m=\mathbf h^m_{kr}=\frac{\sum_{j\in J_k^m}u_{jr}^m x_{jr}^m}{n_{kr}^m}.
 
 \subsection{实验结果与图表解释}
 
-100条样本均完成主路径与B1对照，输出保持各样本实际词数下的 $N\times768$、$N\times74$、$N\times35$。覆盖与缺失见表~\ref{tab:q1-summary}。图~\ref{fig:q1-representative-alignment}、图~\ref{fig:q1-full-run-diagnostics}分别核对单条时间对应和全量分布，图~\ref{fig:q1-alignment-026}把同一规则放回一条完整视频。
-
-\subsubsection{单条样本上的时间对应}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{figures/q1_paper_fig1_representative_alignment.pdf}
-\caption{样本092的词区间、基频、动作单元与词级帧支撑}
-\label{fig:q1-representative-alignment}
-\end{figure}
-
-样本092（\texttt{-s9qJ7ATP7w\$\_\$0}）时长6.71 s，共24个原文词。面板(a)的M1区间覆盖整段时间轴且满足合法性约束，颜色只表示CTC诊断值的复核优先级。面板(b)在同一秒级坐标上画出671个COVAREP帧里427个有效基频及清浊标志，用于确认声学帧落在词区间所在的时间轴上。面板(c)的204帧全部通过OpenFace有效性条件，空白处表示该位置没有有效数值。面板(d)把词内帧数和B1未匹配分开：第17个词\texttt{A}的视觉帧数为0，程序保留缺失，未匹配标志也不改写M1。该图说明三模态和缺失都可以追到具体词。
+100条样本均完成主路径与B1对照，输出保持各样本实际词数下的 $N\times768$、$N\times74$、$N\times35$。同一套输出分三层阅读。图~\ref{fig:q1-full-run-diagnostics}先给出时长、视觉覆盖、词数和端点差的分布形态；表~\ref{tab:q1-summary}与表~\ref{tab:alignment-effect-summary}把形态收成可核对的计数，再拆到样本与词；图~\ref{fig:q1-alignment-026}与图~\ref{fig:q1-representative-alignment}把式~\eqref{eq:q1-frames}的聚合放回单条视频，分别核对齐全观测下的时间归属，以及缺失能否留在具体词上。
 
 \subsubsection{全量分布}
+
+四块面板对应四个先决问题：时长是否集中，视觉覆盖是否整齐，词数能否由时长代替，以及M1与B1的端点差集中在何处。
 
 \begin{figure}[H]
 \centering
@@ -204,9 +196,9 @@ x_{kr}^m=\mathbf h^m_{kr}=\frac{\sum_{j\in J_k^m}u_{jr}^m x_{jr}^m}{n_{kr}^m}.
 \label{fig:q1-full-run-diagnostics}
 \end{figure}
 
-图~\ref{fig:q1-full-run-diagnostics}与表~\ref{tab:q1-summary}是同一套输出。时长分布右偏，词数随时长增加但同等时长并不等词，因此各样本保留实际词数 $N$。视觉覆盖从0\%到100\%，读取视觉矩阵时须同时读取\texttt{vision\_mask}。端点差集中在0并有右尾；M1与B1共用声学模型，该图只用于安排复核。
+图~\ref{fig:q1-full-run-diagnostics}与表~\ref{tab:q1-summary}来自同一次运行。面板(a)的时长分布右偏。面板(b)的视觉覆盖从0\%到100\%，读取视觉矩阵时须同时读取\texttt{vision\_mask}。面板(c)中词数随时长增加，同等时长下的词数仍然不同，各样本因此保留实际词数 $N$。面板(d)的端点差集中在0并有右尾；M1与B1共用声学模型，该面板用于安排复核。帧数、零帧词和端点差的计数见表~\ref{tab:q1-summary}。
 
-\subsubsection{覆盖、缺失与词级个例}
+\subsubsection{覆盖、合法性与缺失}
 
 \begin{table}[H]
 \centering
@@ -233,7 +225,11 @@ M1/B1分歧中位数/最大值 & 0.000/4.080 s & 仅在匹配词上计算 \\
 \end{tabular}
 \end{table}
 
-表~\ref{tab:q1-summary}里需要分开读的是两套视觉覆盖：21,978/23,241按全部解码帧加权，为$94.6\%$；91.9\%对每条视频等权，78条为$100\%$，4条零覆盖样本把后者拉低。24个音频零帧词全部来自2条COVAREP整段失败，词数分别为13和11，其\texttt{audio\_mask}为全False；其余98条每个原文词至少有一个音频帧。126个视觉零帧词中，有20条样本的帧覆盖率已是$100\%$，缺的是个别词区间内的有效帧。1,410个B1匹配词里有1,350个端点差为0，超过$1\,\mathrm{s}$的有11个，最大值$4.080\,\mathrm{s}$即图~\ref{fig:q1-full-run-diagnostics}(d)的右尾。36条文本差异提示标出需要核对转写与画面是否一致的样本。
+表~\ref{tab:q1-summary}里需要分开读的是两套视觉覆盖：21,978/23,241按全部解码帧加权，为$94.6\%$；91.9\%对每条视频等权，78条为$100\%$，4条零覆盖样本把后者拉低。24个音频零帧词全部来自2条COVAREP整段失败，词数分别为13和11，其\texttt{audio\_mask}为全False；其余98条每个原文词至少有一个音频帧。126个视觉零帧词中，有20条样本的帧覆盖率已是$100\%$，缺的是个别词区间内的有效帧。1,410个B1匹配词里有1,350个端点差为0，超过$1\,\mathrm{s}$的有11个，最大值$4.080\,\mathrm{s}$即图~\ref{fig:q1-full-run-diagnostics}(d)的右尾。36条文本差异提示标出需要核对转写与画面是否一致的样本。上述数字仍是全量合计，下一小节按样本和词拆开，区分整段失败与个别词区间内的缺失。
+
+\subsubsection{词级个例}
+
+表~\ref{tab:alignment-effect-summary}从合计中抽出6条真实样本，末行给出100条均值，与表~\ref{tab:q1-summary}对齐。前5条视觉帧覆盖率为$100\%$，最后一条降到$32.8\%$，用来对照帧覆盖完整和有效视觉词很少两种情形。
 
 \begin{table}[H]
     \centering
@@ -256,11 +252,20 @@ M1/B1分歧中位数/最大值 & 0.000/4.080 s & 仅在匹配词上计算 \\
     \end{tabular}%
     }
     \begin{flushleft}
-    \footnotesize 注：前6行为附件1中的真实样本，末行为100条均值。词数即原文词数，文本向量与词一一对应。语音、视觉有效词指该词区间内至少有一帧有效观测。平均词区间为全部M1区间长度的均值。各样本保留实际词数，不做固定步长填充。
+    \footnotesize 注：前6行为附件1中的真实样本，末行为100条均值。词数即原文词数，文本向量与词一一对应。语音、视觉有效词指该词区间内至少有一帧有效观测。平均词区间为全部M1区间长度的均值。\(
+\text{视觉有效帧覆盖率}
+={\text{OpenFace标记成功且35维特征均为有限值的帧数}}
+/{\text{OpenFace输出的总帧数}}
+\)
     \end{flushleft}
 \end{table}
 
-表~\ref{tab:alignment-effect-summary}把汇总拆到词，末行均值与表~\ref{tab:q1-summary}相同。表内看不出的个例是：\texttt{-3g5yACwYnA/3}的帧覆盖率为$100\%$，29个词里只有$20\,\mathrm{ms}$的\texttt{A}（$1.242$--$1.262\,\mathrm{s}$）没有视觉帧，该词仍有2个音频帧；\texttt{-HwX2H8Z4hY/2}的7个词都有音频帧，视觉有效词只有\texttt{LOOK}与\texttt{RECORD}。全量另有210个短于$50\,\mathrm{ms}$的词区间，其中39个没有视觉帧，这些词上的向量只由很少几帧平均得到。
+
+末行均值与表~\ref{tab:q1-summary}相同。需要点名的个例是：\texttt{-3g5yACwYnA/3}的帧覆盖率为$100\%$，29个词里只有$20\,\mathrm{ms}$的\texttt{A}（$1.242$--$1.262\,\mathrm{s}$）没有视觉帧，该词仍有2个音频帧；\texttt{-HwX2H8Z4hY/2}的7个词都有音频帧，视觉有效词只有\texttt{LOOK}与\texttt{RECORD}。全量另有210个短于$50\,\mathrm{ms}$的词区间，其中39个没有视觉帧，这些词上的向量只由很少几帧平均得到。计数说明缺失落在何处，下一小节用一条视听帧都齐全的视频，把帧时间戳、M1区间和词级向量画回同一条原素材时间轴。
+
+\subsubsection{齐全观测下的词级聚合}
+
+样本026 时长$5.92\,\mathrm{s}$，15个词的音频帧数与视觉帧数都大于0，OpenFace有效帧为179/179，用于核对式~\eqref{eq:q1-frames}的归属，见图~\ref{fig:q1-alignment-026}；其中3个词没有B1匹配锚点，可同时核对未匹配词是否仍沿用M1边界。
 
 \begin{figure}[H]
     \centering
@@ -269,7 +274,19 @@ M1/B1分歧中位数/最大值 & 0.000/4.080 s & 仅在匹配词上计算 \\
     \label{fig:q1-alignment-026}
 \end{figure}
 
-样本026（\texttt{-egA8-b7-3M/26}）时长$5.92\,\mathrm{s}$，转写共15个词。$1.000$、$1.900$、$3.433$和$4.967\,\mathrm{s}$的四帧分别落在\texttt{UPDATING}、\texttt{TIME}、\texttt{TO}和\texttt{VIDEOS}的M1区间内，与波形共用原视频时间轴；梯形带把每个区间收到对应词。下方热图是已保存的词级结果，色标为逐维标准化后的显示值。15个词的音频帧数与视觉帧数都大于0，OpenFace有效帧为179/179。词区间从$40\,\mathrm{ms}$（\texttt{IT}、\texttt{ON}，各4个音频帧）到$480\,\mathrm{ms}$（\texttt{COMMENTS}、\texttt{VIDEOS}，各48个音频帧）。B1在12个词上端点差为0；\texttt{WE'RE}、\texttt{OUR}、\texttt{VIDEOS}没有匹配锚点，自由识别把首词听成\texttt{WERE}、把句末听成\texttt{ARVIDIOS}，其中\texttt{OUR}的M1诊断值为0.448，未匹配词仍用M1边界。
+图~\ref{fig:q1-alignment-026}中$1.000$、$1.900$、$3.433$和$4.967\,\mathrm{s}$的四帧分别落在\texttt{UPDATING}、\texttt{TIME}、\texttt{TO}和\texttt{VIDEOS}的M1区间内，与波形共用原视频时间轴；梯形带把每个区间收到对应词。下方热图是已保存的词级结果，色标为逐维标准化后的显示值。词区间从$40\,\mathrm{ms}$（\texttt{IT}、\texttt{ON}，各4个音频帧）到$480\,\mathrm{ms}$（\texttt{COMMENTS}、\texttt{VIDEOS}，各48个音频帧）。B1在12个词上端点差为0；\texttt{WE'RE}、\texttt{OUR}、\texttt{VIDEOS}没有匹配锚点，自由识别把首词听成\texttt{WERE}、把句末听成\texttt{ARVIDIOS}，其中\texttt{OUR}的M1诊断值为0.448，未匹配词仍用M1边界。该样本每个词都有视听帧。下一小节改看含视觉零帧词的样本092，在同一秒级坐标上并列词区间、声学有效性、动作单元和词级帧数。
 
-\enlargethispage{\baselineskip}
-至此，100条视频都得到了可逐词追溯的三模态表示：文本与原文词对应，语音整段缺失集中在2条样本，视觉缺失已写入掩码，B1只承担复核筛选。情感类别与词边界误差放在后续问题中评价。
+\subsubsection{含缺失词的时间对应}
+
+样本092（\texttt{-s9qJ7ATP7w\$\_\$0}）时长$6.71\,\mathrm{s}$，共24个原文词，第17个词\texttt{A}的视觉帧数为0。图~\ref{fig:q1-representative-alignment}用于核对这段缺失是否留在该词上，以及未匹配标志是否改写M1。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/q1_paper_fig1_representative_alignment.pdf}
+\caption{样本092的词区间、基频、动作单元与词级帧支撑}
+\label{fig:q1-representative-alignment}
+\end{figure}
+
+面板(a)的M1区间覆盖整段时间轴且满足合法性约束，颜色表示CTC诊断值的复核优先级。面板(b)在同一秒级坐标上画出671个COVAREP帧里427个有效基频及清浊标志，确认声学帧落在词区间所在的时间轴上。面板(c)的204帧全部通过OpenFace有效性条件，空白处表示该位置没有有效数值。面板(d)把词内帧数和B1未匹配分开：第17个词\texttt{A}的视觉帧数为0，程序保留缺失，未匹配标志保持M1边界。图~\ref{fig:q1-representative-alignment}说明三模态和缺失都可以追到具体词。
+
+图~\ref{fig:q1-alignment-026}核对了齐全观测下的词级归属，图~\ref{fig:q1-representative-alignment}核对了零帧词仍留在原词索引上。至此，100条视频都得到了可逐词追溯的三模态表示：文本与原文词对应，语音整段缺失集中在2条样本，视觉缺失已写入掩码，B1只承担复核筛选。情感类别与词边界误差放在后续问题中评价。

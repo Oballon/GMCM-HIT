@@ -1,0 +1,77 @@
+# ── 数据与权重（本仓库刻意不含）────────────────────────────
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.npz
+*.npy
+*.pkl
+*.pickle
+*.h5
+*.onnx
+
+# 题目数据目录
+E题数据/
+附件1*/
+附件2*/
+附件3*/
+附件4*/
+data_raw/
+data_clean/
+
+# 训练产物与缓存
+runs/
+predictions/
+q2_artifacts/
+train_logs/
+bert_cache/
+bert-base-uncased/
+*.log
+
+# ── Python ──────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ── 编辑器与系统 ─────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── LaTeX 编译中间产物 ───────────────────────────────────
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+
+# ── 临时文件 ─────────────────────────────────────────────
+~$*
+*.tmp
+*.bak
+_probe*
+_assetize*

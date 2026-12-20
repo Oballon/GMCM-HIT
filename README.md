@@ -1,5 +1,11 @@
 # GMCM-HIT · 华为杯数学建模竞赛参赛代码
 
+[![GMCM 2026](https://img.shields.io/badge/GMCM%202026-Problem%20E-7a4f32)](#%E4%B8%89%E9%97%AE%E7%9A%84%E4%BA%A4%E4%BB%98%E5%BD%A2%E6%80%81)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.4%20%2B%20LoRA-EE4C2C?logo=pytorch&logoColor=white)](#%E7%8E%AF%E5%A2%83)
+[![Q_select](https://img.shields.io/badge/Q__select-0.7434-2e7d32)](#%E5%A4%8D%E7%8E%B0-q2-%E8%AE%BA%E6%96%87%E6%8C%87%E6%A0%87)
+[![Tests](https://img.shields.io/badge/pytest-296%20passed-3c4c5e)](#%E8%BF%90%E8%A1%8C%E5%8D%95%E5%85%83%E6%B5%8B%E8%AF%95%E6%97%A0%E9%9C%80%E4%BB%BB%E4%BD%95%E6%95%B0%E6%8D%AE)
+[![Certificate](https://img.shields.io/badge/%E5%8F%82%E8%B5%9B%E8%AF%81%E6%98%8E-PDF-1f4e79)](certificates/GMCM2026_%E5%8F%82%E8%B5%9B%E8%AF%81%E6%98%8E_%E5%90%95%E7%AB%AF.pdf)
+
 “华为杯”第二十三届中国研究生数学建模竞赛（GMCM 2026）**E 题**参赛作品的可复现代码。
 
 本题研究**多模态情感预测**：给定对齐到 50 个序列位置的文本 / 语音 / 视觉三种模态特征，同时输出**情感极性**（Negative / Neutral / Positive 三分类）与**情感强度**（$3\tanh(\cdot)\in[-3,3]$ 连续值），并在此基础上研究模态信息缺失条件下的鲁棒性、以及预测结果的可解释性。
@@ -7,6 +13,56 @@
 > **本仓库不含数据与权重。** 题目数据由组委会提供，模型权重需按文末说明自行训练或索取。仓库内容为**纯源码 + 文档**，共 1.14 MB。
 >
 > **参赛证明**：[“华为杯”第二十三届中国研究生数学建模竞赛参赛证明（PDF）](certificates/GMCM2026_%E5%8F%82%E8%B5%9B%E8%AF%81%E6%98%8E_%E5%90%95%E7%AB%AF.pdf)（参赛学生：吕端 · 参赛单位：哈尔滨工业大学 · 2026 年 12 月）。
+
+---
+
+## 核心结果可视化
+
+### 1. 三问端到端框架总览（Q1 词级对齐 → Q2 缺失鲁棒预测 → Q3 分层遮蔽解释）
+
+![三问端到端技术路线图：Q1 三模态词级对齐、Q2 MTP-P-RMF V3.1 缺失鲁棒预测、Q3 分层遮蔽解释与原素材追溯](GMCMthesis/figures/overall_pipeline.png)
+
+### 2. Q1 实测结果 · 三模态词级时间对齐审计（样本 092 · 24/24 词区间合法）
+
+基于 CTC 强制对齐将文本词边界锚定到原始视频时间轴，并对 COVAREP（74 维，10 ms 帧移）与 OpenFace 2.0 AU（35 维，成功帧 204/204）进行词区间有效帧聚合与缺失追溯。
+
+![Q1 代表样本 092 三模态词级时间对齐审计图：CTC 词区间、F0/VUV 声学轨迹、OpenFace AU 热图与帧覆盖质量](docs/images/q1_multimodal_alignment.png)
+
+### 3. Q2 实测结果 · 基线对比与 0%–70% 缺失率鲁棒性（MTP-P-RMF V3.1）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/q2_model_comparison.png" alt="主模型 MTP-P-RMF V3.1 与基线模型 B0-T/A/V、B1-B6 的 Q_select 综合分对比" width="100%">
+      <br><sub><b>主模型与 9 组对照基线 Q_select 对比</b>（V3.1 最高：<b>0.7434</b>）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/q2_missing_rate_robustness.png" alt="0% 至 70% TAV 同步单区间缺失率下的综合分 Q 退化曲线" width="100%">
+      <br><sub><b>0%–70% 缺失率鲁棒性曲线</b>（TAV 同步单区间，V3.1 高缺失区间保持领先）</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. Q2 实测结果 · 验证集分类混淆矩阵与强度回归散点（N = 728 · clean 口径）
+
+<table>
+  <tr>
+    <td width="51%" align="center">
+      <img src="docs/images/q2_v31_confusion.png" alt="MTP-P-RMF V3.1 验证集三分类混淆矩阵（负面 64.6%、中性 41.3%、正面 77.2%）" width="100%">
+      <br><sub><b>三分类混淆矩阵</b>（Accuracy <b>0.6456</b> · Macro-F1 <b>0.6153</b>）</sub>
+    </td>
+    <td width="49%" align="center">
+      <img src="docs/images/q2_v31_regression.png" alt="MTP-P-RMF V3.1 验证集情感强度回归散点图（R² 0.4633、MAE 0.5693、Pearson r 0.7026）" width="100%">
+      <br><sub><b>强度回归散点与边缘分布</b>（R² <b>0.4633</b> · MAE <b>0.5693</b> · r <b>0.7026</b>）</sub>
+    </td>
+  </tr>
+</table>
+
+### 5. Q3 实测结果 · 反事实遮蔽解释与原视频/音频时间轴追溯（样本 01 · V3.1）
+
+复用冻结的 Q2 V3.1 权重，对附件 4 样本逐一执行整模态遮蔽与滑窗遮蔽，将最高敏感度窗口精确回溯到原始词序列、音频波形区间与代表视频帧。
+
+![Q3 样本 01 反事实遮蔽解释卡片：三模态作用对比、滑窗重要性曲线、原视频关键帧与真实音频波形定位](docs/images/q3_sample01_explanation_v31.jpg)
 
 ---
 
@@ -34,6 +90,7 @@ GMCM-HIT/
 ├── Q1-Materials/ Q2-Materials/ Q3-Materials/   各问论文与说明
 ├── articles/                   参考文献
 ├── certificates/               参赛证明（PDF）
+├── docs/images/                README 核心结果可视化图片（Q1 对齐 / Q2 V3.1 指标 / Q3 解释卡）
 ├── 数据结构/                    数据字段说明
 └── 华为杯官方文件/               组委会规则与模板
 ```

@@ -5,6 +5,8 @@
 本题研究**多模态情感预测**：给定对齐到 50 个序列位置的文本 / 语音 / 视觉三种模态特征，同时输出**情感极性**（Negative / Neutral / Positive 三分类）与**情感强度**（$3\tanh(\cdot)\in[-3,3]$ 连续值），并在此基础上研究模态信息缺失条件下的鲁棒性、以及预测结果的可解释性。
 
 > **本仓库不含数据与权重。** 题目数据由组委会提供，模型权重需按文末说明自行训练或索取。仓库内容为**纯源码 + 文档**，共 1.14 MB。
+>
+> **参赛证明**：[“华为杯”第二十三届中国研究生数学建模竞赛参赛证明（PDF）](certificates/GMCM2026_%E5%8F%82%E8%B5%9B%E8%AF%81%E6%98%8E_%E5%90%95%E7%AB%AF.pdf)（参赛学生：吕端 · 参赛单位：哈尔滨工业大学 · 2026 年 12 月）。
 
 ---
 
@@ -31,6 +33,7 @@ GMCM-HIT/
 ├── GMCMthesis/                 论文 LaTeX 源码（含图表）
 ├── Q1-Materials/ Q2-Materials/ Q3-Materials/   各问论文与说明
 ├── articles/                   参考文献
+├── certificates/               参赛证明（PDF）
 ├── 数据结构/                    数据字段说明
 └── 华为杯官方文件/               组委会规则与模板
 ```
@@ -232,6 +235,7 @@ $$Q_{select}=\frac12 Q(D_{clean})+\frac12\,\bar Q_{bank}$$
 | 论文 LaTeX 源码 | `GMCMthesis/`（含 `main.tex`、`sections/`、`figures/`） |
 | 各问论文与说明 | `Q1/Q2/Q3-Materials/` |
 | 参考文献与官方规则 | `articles/`、`华为杯官方文件/` |
+| 参赛证明 | `certificates/GMCM2026_参赛证明_吕端.pdf` |
 | 哈希清单 | `code/q1/SHA256SUMS.csv`、`code/q2/SHA256SUMS.csv`、`code/q3/SHA256SUMS.csv` |
 
 ---
